@@ -13,7 +13,7 @@ of blank lines between them, depending on declaration kind.
 ## Example message
 
 ```
-[↯/f.21.1/c.6.2] expected 1 blank line(s) between sibling declarations (saw 0)
+↯/f.21.1/c.6.2 expected 1 blank line(s) between sibling declarations (saw 0)
 ```
 
 ## Resolution

@@ -12,7 +12,7 @@ house style prescribes, so that the parts of a multi-line contextual definition 
 ## Example message
 
 ```
-[↯/f.21.1/c.2.7] `=>` continuation of a `given` signature should align at column <s> (found <leadingCols>)
+↯/f.21.1/c.2.7 `=>` continuation of a `given` signature should align at column <s> (found <leadingCols>)
 ```
 
 ## Resolution

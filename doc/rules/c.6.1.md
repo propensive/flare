@@ -16,7 +16,7 @@ followed by exactly one space.
 
 A space appeared between the previous token and the comma.
 
-**Example.** `[↯/f.21.1/c.6.1.1] no space is permitted before a comma`
+**Example.** `↯/f.21.1/c.6.1.1 no space is permitted before a comma`
 
 **Resolution.** Remove the space before the `,`.
 
@@ -26,7 +26,7 @@ The character following the comma was not a single space (either
 zero, more than one, or a non-space character without a permitted
 alignment exception).
 
-**Example.** `[↯/f.21.1/c.6.1.2] exactly one space is required after a comma`
+**Example.** `↯/f.21.1/c.6.1.2 exactly one space is required after a comma`
 
 **Resolution.** Use exactly one space after each `,`.
 

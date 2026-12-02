@@ -15,7 +15,7 @@ continuation has nothing stable to hang from.
 ## Example message
 
 ```
-[↯/f.21.1/c.2.4] heavy `(`/`[` continuation must follow a tight expression on its own line; the preceding line contains a top-level operator or assignment, so the anchor is mid-line
+↯/f.21.1/c.2.4 heavy `(`/`[` continuation must follow a tight expression on its own line; the preceding line contains a top-level operator or assignment, so the anchor is mid-line
 ```
 
 ## Resolution

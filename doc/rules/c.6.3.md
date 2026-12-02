@@ -17,8 +17,8 @@ blanks), and it marks the heaviest construct the style recognises.
 ## Example messages
 
 ```
-[↯/f.21.1/c.6.3] more than one consecutive blank line (two are permitted only around a heavy-signature definition)
-[↯/f.21.1/c.6.3] more than two consecutive blank lines
+↯/f.21.1/c.6.3 more than one consecutive blank line (two are permitted only around a heavy-signature definition)
+↯/f.21.1/c.6.3 more than two consecutive blank lines
 ```
 
 ## Resolution

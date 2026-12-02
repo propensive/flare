@@ -18,7 +18,7 @@ docstrings.
 
 A scaladoc-style block comment was found.
 
-**Example.** `[↯/f.21.1/c.1.8.1] `/** ... */` block comments are not permitted; use `doc/` markdown instead`
+**Example.** `↯/f.21.1/c.1.8.1 `/** ... */` block comments are not permitted; use `doc/` markdown instead`
 
 **Resolution.** Convert the docstring into prose under `doc/`, or
 into a line comment if it explains a non-obvious mechanism inline.
@@ -27,7 +27,7 @@ into a line comment if it explains a non-obvious mechanism inline.
 
 A plain block comment appeared outside lines 1–32.
 
-**Example.** `[↯/f.21.1/c.1.8.2] `/* ... */` block comments are reserved for the license header (lines 1-32)`
+**Example.** `↯/f.21.1/c.1.8.2 `/* ... */` block comments are reserved for the license header (lines 1-32)`
 
 **Resolution.** Replace with one or more line comments.
 

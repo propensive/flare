@@ -18,7 +18,7 @@ The rule holds everywhere: there is no exemption for existing code.
 ## Example message
 
 ```
-[↯/f.21.1/c.7.1] `=>` should be at column 17 to align with the case run
+↯/f.21.1/c.7.1 `=>` should be at column 17 to align with the case run
 ```
 
 ## Variants

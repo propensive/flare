@@ -145,11 +145,11 @@ violation of a rule of Consequent Style is flare's `↯/f.21.1`, carrying the ru
 which names the rule in the [rule reference](/doc/rules/):
 
 ```
-src/core/app.Main.scala:12:5: warning: [↯/f.21.1/c.2.2.1] keyword `else` must start on …
+src/core/app.Main.scala:12:5: warning: ↯/f.21.1/c.2.2.1 keyword `else` must start on …
 ```
 
 A project rule has no code of its own, so a violation of one is `↯/f.21.2`, followed by the
-rule's name: `[↯/f.21.2] cast: Casts bypass the type checker; prefer a pattern match`. An option
+rule's name: `↯/f.21.2 cast: Casts bypass the type checker; prefer a pattern match`. An option
 the plugin cannot use is a variant of `↯/f.21.3`; among them, `↯/f.21.3.9` reports an `omit` or
 `strict` entry which still names a rule in the letter form of the identifiers before the codes
 (`L4 is now c.8.4`). The command's own failures — a configuration it cannot use, a source which

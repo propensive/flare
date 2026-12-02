@@ -14,15 +14,15 @@ closing bracket must not appear alone on its own line.
 ## Example messages
 
 ```
-[↯/f.21.1/c.5.4] a space is required after `(` in a multi-line block
+↯/f.21.1/c.5.4 a space is required after `(` in a multi-line block
 ```
 
 ```
-[↯/f.21.1/c.5.4] a space is required before `)` in a multi-line block
+↯/f.21.1/c.5.4 a space is required before `)` in a multi-line block
 ```
 
 ```
-[↯/f.21.1/c.5.4] `)` cannot appear alone on its line; the closing bracket of a multi-line block goes on the same line as the last parameter
+↯/f.21.1/c.5.4 `)` cannot appear alone on its line; the closing bracket of a multi-line block goes on the same line as the last parameter
 ```
 
 ## Resolution

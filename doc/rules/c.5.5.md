@@ -13,11 +13,11 @@ opening bracket or directly before a closing bracket.
 ## Example messages
 
 ```
-[↯/f.21.1/c.5.5] no space is permitted directly after `(`
+↯/f.21.1/c.5.5 no space is permitted directly after `(`
 ```
 
 ```
-[↯/f.21.1/c.5.5] no space is permitted directly before `)`
+↯/f.21.1/c.5.5 no space is permitted directly before `)`
 ```
 
 ## Resolution

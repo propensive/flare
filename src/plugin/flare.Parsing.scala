@@ -33,7 +33,7 @@
 package flare
 
 import dotty.tools.dotc.ast.untpd
-import dotty.tools.dotc.config.Settings
+import dotty.tools.dotc.config.{ScalaSettingsProperties, Settings}
 import dotty.tools.dotc.core.Contexts.{Context, ContextBase}
 import dotty.tools.dotc.parsing.Parsers
 import dotty.tools.dotc.reporting.{Diagnostic, Reporter}
@@ -84,9 +84,9 @@ object Parsing:
         // a stale or misspelled feature name would produce a parse subtly
         // different from the compiler's own and weaken every tree rule
         // without any sign that it had happened.
-        val legal =
-          fresh.settings.language.choices.fold(Set.empty[String]): choices =>
-            choices.map(name).to(Set)
+        // The choices are read from where the `-language` setting takes them: the setting
+        // itself no longer shows them (Scala 3.11 made `Setting#choices` private).
+        val legal = ScalaSettingsProperties.supportedLanguageFeatures.map(name).to(Set)
 
         val unknown = features.filterNot(legal)
 

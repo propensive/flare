@@ -1771,16 +1771,16 @@ object Tests extends Suite(m"Flare Tests"):
       test(m"An option error is labelled with its code"):
         Config.parse(List("nonsense=1"))(1).map(_.takeWhile(_ != ' '))
 
-      . assert(_ == List("[↯/f.21.3.6]"))
+      . assert(_ == List("↯/f.21.3.6"))
 
       test(m"An entry in the letter form is reported with the code it now is"):
         Config.parse(List("omit=L4", "strict=S;A2.1"))(1)
 
       . assert:
           _ == List
-            ( "[↯/f.21.3.9] `A2.1` is now `c.2.2.1`; name a rule by its code",
-              "[↯/f.21.3.9] `L4` is now `c.8.4`; name a rule by its code",
-              "[↯/f.21.3.9] `S` is now `c.9`; name a rule by its code" )
+            ( "↯/f.21.3.9 `A2.1` is now `c.2.2.1`; name a rule by its code",
+              "↯/f.21.3.9 `L4` is now `c.8.4`; name a rule by its code",
+              "↯/f.21.3.9 `S` is now `c.9`; name a rule by its code" )
 
       test(m"An entry in the letter form which names a project rule is not reported"):
         Config.parse(List("rule=L4:invokes:asInstanceOf", "omit=L4"))(1)
@@ -2114,12 +2114,12 @@ object Tests extends Suite(m"Flare Tests"):
       test(m"A violation of a style rule is reported under ↯/f.21.1, carrying the rule's code"):
         FlareBolts.prefix("c.2.2.1", false)
 
-      . assert(_ == "[↯/f.21.1/c.2.2.1] ")
+      . assert(_ == "↯/f.21.1/c.2.2.1 ")
 
       test(m"A violation of a project rule is reported under ↯/f.21.2, with its name"):
         FlareBolts.prefix("cast", false)
 
-      . assert(_ == "[↯/f.21.2] cast: ")
+      . assert(_ == "↯/f.21.2 cast: ")
 
       test(m"A code is coloured as fulminate colours it"):
         FlareBolts.colorLabel("f.21.1/c.2.2.1")

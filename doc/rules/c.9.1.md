@@ -56,8 +56,8 @@ hold.
 ## Example message
 
 ```
-[↯/f.21.1/c.9.1.1] `raw` is gated by `Unsafe`, so its name must begin `unsafe`
-[↯/f.21.1/c.9.1.2] `unsafeRead` is named as `unsafe`, so it must take `(using erased Unsafe)`
+↯/f.21.1/c.9.1.1 `raw` is gated by `Unsafe`, so its name must begin `unsafe`
+↯/f.21.1/c.9.1.2 `unsafeRead` is named as `unsafe`, so it must take `(using erased Unsafe)`
 ```
 
 ## Resolution

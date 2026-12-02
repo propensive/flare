@@ -18,7 +18,7 @@ a declaration.
 An annotation was the last meaningful token before the file ended
 or a non-declaration appeared next.
 
-**Example.** `[↯/f.21.1/c.6.6.1] annotation is not followed by a declaration`
+**Example.** `↯/f.21.1/c.6.6.1 annotation is not followed by a declaration`
 
 **Resolution.** Place the declaration the annotation refers to
 immediately after the annotation, or remove the orphan annotation.
@@ -27,7 +27,7 @@ immediately after the annotation, or remove the orphan annotation.
 
 A blank line separated the annotation from its declaration.
 
-**Example.** `[↯/f.21.1/c.6.6.2] blank line is not permitted between an annotation and the declaration it annotates`
+**Example.** `↯/f.21.1/c.6.6.2 blank line is not permitted between an annotation and the declaration it annotates`
 
 **Resolution.** Remove the blank line.
 

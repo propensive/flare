@@ -12,7 +12,7 @@ Consequent Style indents in steps of two columns.
 ## Example message
 
 ```
-[↯/f.21.1/c.1.6] indent width 3 is not a multiple of 2
+↯/f.21.1/c.1.6 indent width 3 is not a multiple of 2
 ```
 
 ## Resolution

@@ -15,7 +15,7 @@ rule. The record of every code is [`bolt.tel`](bolt.tel), which the
 index of [bolt](https://github.com/propensive/bolt) codes names.
 
 A checker reports a violation under a code of its own which carries the rule's:
-flare writes `[↯/f.21.1/c.2.2.1]`, its violation of a style rule, carrying the
+flare writes `↯/f.21.1/c.2.2.1`, its violation of a style rule, carrying the
 rule `↯/c.2.2.1`. A project's configuration names a rule, or a whole principle,
 by its code without the `↯/`: `omit c.8.4`, `strict c.9`.
 

@@ -13,7 +13,7 @@ use spaces, not tabs.
 ## Example message
 
 ```
-[↯/f.21.1/c.1.5] tab character is not permitted; use spaces
+↯/f.21.1/c.1.5 tab character is not permitted; use spaces
 ```
 
 ## Resolution

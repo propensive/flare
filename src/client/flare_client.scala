@@ -123,7 +123,7 @@ private def terse(root: Text, findings: List[Report.Finding])(using Stdio): Unit
     Out.println(t"$where: $level: ${finding.label} ${finding.message}")
 
 // A failure as a command reports it before it exits, labelled with the `variant`th variant of
-// `error` in `↯/f.23`: `flare: [↯/f.23.9] <message>`.
+// `error` in `↯/f.23`: `flare: ↯/f.23.9 <message>`.
 private def failure(error: Int, variant: Int = 0)(message: Text)(using Stdio): Unit =
   Out.println(t"flare: ${pyrocosm.Bolts(FlareBolts.client, error, variant).label} $message")
 

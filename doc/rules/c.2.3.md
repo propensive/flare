@@ -14,7 +14,7 @@ signature from a new definition.
 ## Example message
 
 ```
-[↯/f.21.1/c.2.3] type-annotation `:` should align with the definition's anchor at column 3 (found 5)
+↯/f.21.1/c.2.3 type-annotation `:` should align with the definition's anchor at column 3 (found 5)
 ```
 
 ## Resolution

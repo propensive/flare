@@ -16,7 +16,7 @@ Bracket and quote interiors are governed by `↯/c.5.4`, `↯/c.5.5` and `↯/c.
 ## Example message
 
 ```
-[↯/f.21.1/c.2.5] indented scope body must be indented to column 5 (anchor + 2); found column 7
+↯/f.21.1/c.2.5 indented scope body must be indented to column 5 (anchor + 2); found column 7
 ```
 
 ## Resolution

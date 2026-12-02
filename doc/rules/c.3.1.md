@@ -38,7 +38,7 @@ one. The scope is expected to widen in later versions.
 ## Example message
 
 ```
-[↯/f.21.1/c.3.1] this if-expression fits on one line (would be 74 columns); breaks are reserved for code that does not fit
+↯/f.21.1/c.3.1 this if-expression fits on one line (would be 74 columns); breaks are reserved for code that does not fit
 ```
 
 ## Resolution

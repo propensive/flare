@@ -13,7 +13,7 @@ column derived from the surrounding signature.
 ## Example message
 
 ```
-[↯/f.21.1/c.7.2] using-clause parameter should align at column 14 (found 12)
+↯/f.21.1/c.7.2 using-clause parameter should align at column 14 (found 12)
 ```
 
 ## Resolution

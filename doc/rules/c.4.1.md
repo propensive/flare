@@ -18,7 +18,7 @@ blank-line rule that depends on the previous code line's indentation.
 A `.method` continuation followed a more-indented line without a
 blank line between them.
 
-**Example.** `[↯/f.21.1/c.4.1.1] blank line is required before `. method` continuation following a more-indented line`
+**Example.** `↯/f.21.1/c.4.1.1 blank line is required before `. method` continuation following a more-indented line`
 
 **Resolution.** Add a blank line before the `.method` line.
 
@@ -27,7 +27,7 @@ blank line between them.
 A `.method` continuation at the same indent as the previous code
 line was preceded by an unwanted blank line.
 
-**Example.** `[↯/f.21.1/c.4.1.2] no blank line is permitted before `. method` continuation at the same indent`
+**Example.** `↯/f.21.1/c.4.1.2 no blank line is permitted before `. method` continuation at the same indent`
 
 **Resolution.** Remove the blank line.
 

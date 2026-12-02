@@ -15,7 +15,7 @@ are rejected.
 ## Example message
 
 ```
-[↯/f.21.1/c.8.2] file name `helpers.scala` does not match a documented naming convention
+↯/f.21.1/c.8.2 file name `helpers.scala` does not match a documented naming convention
 ```
 
 ## Resolution
