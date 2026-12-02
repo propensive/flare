@@ -23,11 +23,11 @@ it) does not fire.
 ## Example message
 
 ```
-[↯/f.21.1/c.1.1] line 14 must be the licence header's, `Flare, version 0.1.0.`
+↯/f.21.1/c.1.1 line 14 must be the licence header's, `Flare, version 0.1.0.`
 ```
 
 ```
-[↯/f.21.1/c.1.1] the file ends before the licence header does
+↯/f.21.1/c.1.1 the file ends before the licence header does
 ```
 
 ## Resolution

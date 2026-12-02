@@ -13,7 +13,7 @@ default — where zero-width and combining characters do not count.
 ## Example message
 
 ```
-[↯/f.21.1/c.1.4] line exceeds 100 columns (is 117 columns)
+↯/f.21.1/c.1.4 line exceeds 100 columns (is 117 columns)
 ```
 
 ## Resolution

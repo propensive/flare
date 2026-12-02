@@ -62,12 +62,11 @@ object FlareBolts:
     if Rules.styled(rule) then s"${code(plugin, violation)}/$rule"
     else code(plugin, projectViolation)
 
-  // The code in brackets, as it is written before a message: `[↯/f.21.1/c.2.2.1]`.
-  def label(code: String): String = s"[↯/$code]"
+  // The code as it is written before a message, with no brackets about it: `↯/f.21.1/c.2.2.1`.
+  def label(code: String): String = s"↯/$code"
 
-  // The bracketed code in colour, for a terminal, exactly as fulminate's `Bolt.colorLabel`
-  // renders it: the brackets, `/` and dots gray, `↯` and the project letters orange, the numbers
-  // cyan.
+  // The code in colour, for a terminal, exactly as fulminate's `Bolt.colorLabel` renders it:
+  // `/` and dots gray, `↯` and the project letters orange, the numbers cyan.
   def colorLabel(code: String): String =
     val esc    = 27.toChar
     val gray   = s"$esc[38;2;128;128;128m"
@@ -80,10 +79,10 @@ object FlareBolts:
         val numbers = group.drop(2).split("\\.").nn.toList.map(_.nn)
         s"$gray/$orange${group.take(1)}" + numbers.map { number => s"$gray.$cyan$number" }.mkString
 
-    s"$gray[$orange↯${groups.mkString}$gray]$reset"
+    s"$orange↯${groups.mkString}$reset"
 
   // How the report of a violation of `rule` begins: its code's label, and a project rule's name.
-  // `[↯/f.21.1/c.2.2.1] ` for a rule of the style, and `[↯/f.21.2] cast: ` for a project rule.
+  // `↯/f.21.1/c.2.2.1 ` for a rule of the style, and `↯/f.21.2 cast: ` for a project rule.
   def prefix(rule: String, color: Boolean): String =
     val bolt    = reported(rule)
     val written = if color then colorLabel(bolt) else label(bolt)

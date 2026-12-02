@@ -15,11 +15,11 @@ exactly three spaces.
 ## Example messages
 
 ```
-[↯/f.21.1/c.4.3] `=>` continuation line must be followed by exactly two spaces
+↯/f.21.1/c.4.3 `=>` continuation line must be followed by exactly two spaces
 ```
 
 ```
-[↯/f.21.1/c.4.3] heavy-signature return type `:` must be followed by exactly three spaces
+↯/f.21.1/c.4.3 heavy-signature return type `:` must be followed by exactly three spaces
 ```
 
 ## Resolution

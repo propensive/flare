@@ -15,7 +15,7 @@ package has nothing to check.
 ## Example message
 
 ```
-[↯/f.21.1/c.8.4] the module is defined but not exported to the `umbrella` package: `Parser`
+↯/f.21.1/c.8.4 the module is defined but not exported to the `umbrella` package: `Parser`
 ```
 
 ## Resolution

@@ -13,7 +13,7 @@ kind) require exactly one space between them.
 ## Example message
 
 ```
-[↯/f.21.1/c.5.3] a single space is required between `if` and `(`
+↯/f.21.1/c.5.3 a single space is required between `if` and `(`
 ```
 
 ## Resolution

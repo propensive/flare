@@ -13,7 +13,7 @@ Consequent Style places the companion `object` before the
 ## Example message
 
 ```
-[↯/f.21.1/c.8.3] object `Foo` must appear before class/trait/enum `Foo`
+↯/f.21.1/c.8.3 object `Foo` must appear before class/trait/enum `Foo`
 ```
 
 ## Resolution

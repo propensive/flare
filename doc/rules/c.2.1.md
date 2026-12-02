@@ -21,7 +21,7 @@ which is governed by a rule of its own.
 ## Example message
 
 ```
-[↯/f.21.1/c.2.1] indent 8 cannot exceed previous line's indent 2 by more than 2
+↯/f.21.1/c.2.1 indent 8 cannot exceed previous line's indent 2 by more than 2
 ```
 
 ## Resolution

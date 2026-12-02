@@ -13,7 +13,7 @@ body.
 ## Example message
 
 ```
-[↯/f.21.1/c.6.5] missing blank line between imports and first declaration
+↯/f.21.1/c.6.5 missing blank line between imports and first declaration
 ```
 
 ## Resolution

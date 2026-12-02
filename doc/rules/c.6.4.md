@@ -15,7 +15,7 @@ blank line.
 ## Example message
 
 ```
-[↯/f.21.1/c.6.4] a blank line is required between a heavy-signature return type and the body
+↯/f.21.1/c.6.4 a blank line is required between a heavy-signature return type and the body
 ```
 
 ## Resolution

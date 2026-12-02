@@ -62,7 +62,7 @@ object Report:
     def project: Boolean =
       code.subdivision == FlareBolts.plugin && code.error == FlareBolts.projectViolation
 
-    // How a line reporting the finding begins: `[↯/f.21.1/c.2.2.1]`, or `[↯/f.21.2] cast:`.
+    // How a line reporting the finding begins: `↯/f.21.1/c.2.2.1`, or `↯/f.21.2 cast:`.
     def label: Text = if project then t"${code.label} $rule:" else code.label
 
   // The code a violation of `rule` is reported under, as the plugin reports it: flare's violation

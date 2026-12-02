@@ -13,7 +13,7 @@ statement, so it is never allowed to run into the name on its left.
 ## Example message
 
 ```
-[↯/f.21.1/c.5.2] `=` requires at least one space before it when the right-hand side is on the same line
+↯/f.21.1/c.5.2 `=` requires at least one space before it when the right-hand side is on the same line
 ```
 
 ## Resolution

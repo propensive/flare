@@ -13,7 +13,7 @@ whatever follows.
 ## Example message
 
 ```
-[↯/f.21.1/c.1.3] line `header + 2` must be a single blank line after `package`
+↯/f.21.1/c.1.3 line `header + 2` must be a single blank line after `package`
 ```
 
 ## Resolution

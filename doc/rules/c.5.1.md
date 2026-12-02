@@ -18,19 +18,19 @@ lower-precedence ones.
 ## Example messages
 
 ```
-[↯/f.21.1/c.5.1] `+` has asymmetric spacing — use 0 or 1 space on both sides
+↯/f.21.1/c.5.1 `+` has asymmetric spacing — use 0 or 1 space on both sides
 ```
 
 ```
-[↯/f.21.1/c.5.1] multi-character `&&` requires one space on each side
+↯/f.21.1/c.5.1 multi-character `&&` requires one space on each side
 ```
 
 ```
-[↯/f.21.1/c.5.1] `*` has inconsistent spacing with same-precedence operators
+↯/f.21.1/c.5.1 `*` has inconsistent spacing with same-precedence operators
 ```
 
 ```
-[↯/f.21.1/c.5.1] `*` cannot have more spacing than lower-precedence operators in the same expression
+↯/f.21.1/c.5.1 `*` cannot have more spacing than lower-precedence operators in the same expression
 ```
 
 ## Resolution

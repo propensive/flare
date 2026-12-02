@@ -16,7 +16,7 @@ umbrella package has nothing to check.
 ## Example message
 
 ```
-[↯/f.21.1/c.8.5] the extension method is defined but not exported to the `umbrella` package: `describe`
+↯/f.21.1/c.8.5 the extension method is defined but not exported to the `umbrella` package: `describe`
 ```
 
 ## Resolution

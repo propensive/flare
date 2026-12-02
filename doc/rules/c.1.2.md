@@ -14,23 +14,23 @@ file's expected module.
 ## Example messages
 
 ```
-[↯/f.21.1/c.1.2] expected `package` declaration on line `header + 1`, found content on line 34
+↯/f.21.1/c.1.2 expected `package` declaration on line `header + 1`, found content on line 34
 ```
 
 ```
-[↯/f.21.1/c.1.2] package declaration must be a single identifier segment, not `foo.bar`
+↯/f.21.1/c.1.2 package declaration must be a single identifier segment, not `foo.bar`
 ```
 
 ```
-[↯/f.21.1/c.1.2] package `foo` does not match expected module `bar`
+↯/f.21.1/c.1.2 package `foo` does not match expected module `bar`
 ```
 
 ```
-[↯/f.21.1/c.1.2] package declaration must contain only `package <ident>` on line `header + 1`
+↯/f.21.1/c.1.2 package declaration must contain only `package <ident>` on line `header + 1`
 ```
 
 ```
-[↯/f.21.1/c.1.2] line `header + 1` must be `package <module>`
+↯/f.21.1/c.1.2 line `header + 1` must be `package <module>`
 ```
 
 ## Resolution

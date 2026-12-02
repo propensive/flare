@@ -12,7 +12,7 @@ Consequent Style forbids trailing spaces or tabs on any line.
 ## Example message
 
 ```
-[↯/f.21.1/c.1.7] line has trailing whitespace
+↯/f.21.1/c.1.7 line has trailing whitespace
 ```
 
 ## Resolution

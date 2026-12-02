@@ -14,7 +14,7 @@ reader has to find.
 ## Example message
 
 ```
-[↯/f.21.1/c.2.6] the body-introducing `=` of a multi-line definition signature must be the last token on the signature's final line
+↯/f.21.1/c.2.6 the body-introducing `=` of a multi-line definition signature must be the last token on the signature's final line
 ```
 
 ## Resolution
