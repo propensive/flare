@@ -41,7 +41,7 @@ import interpreters.posixInterpreter
 import probates.cancelProbate
 import pyrocosm.Boards.show
 import pyrocosm.standardRendering.given
-import pyrocosm.{ambient, Block, Board, Inline, Invoker, Status as Gauge, Tool}
+import pyrocosm.{ambient, Block, Board, Inline, Invoker, Medium, Status as Gauge, Tool}
 import threads.platformThreads
 
 // The exit statuses flare can terminate with, declared as objects (a `Status` must be an
@@ -196,21 +196,18 @@ private def dispatch()
     case Workspace.Outcome.Loaded(config) => flare.Dashboard.register(config)
     case _                                => ()
 
-  // Whether the client is a terminal, which is what decides whether a run shows its progress.
-  val tty: Boolean = summon[Resident].cliInput == ethereal.Terminus.Terminal
-
   arguments match
     case ui.Options() :: rest =>
-      ambient(options(workspace, words(rest)))
+      ambient(printed(options(workspace, words(rest))))
 
     case ui.Rules() :: rest =>
-      ambient(rules(workspace, words(rest)))
+      ambient(printed(rules(workspace, words(rest))))
 
     case ui.Metrics() :: rest =>
       val force  = ui.Force().present
       val dryRun = ui.DryRun().present
       val show   = ui.Show().value
-      ambient(metrics(workspace, words(rest), force, dryRun, show, tty))
+      ambient(printed(metrics(workspace, words(rest), force, dryRun, show)))
 
     case ui.Assess() :: rest =>
       val force  = ui.Force().present
@@ -218,16 +215,26 @@ private def dispatch()
       val show   = ui.Show().value
       val limit  = ui.Limit().value
       val report = ui.Report().present
-      ambient(assess(workspace, directory, words(rest), force, dryRun, show, limit, report))
+
+      ambient:
+        printed(assess(workspace, directory, words(rest), force, dryRun, show, limit, report))
 
     case ui.Check() :: rest =>
       val terse = ui.Terse().present
-      ambient(check(workspace, directory, words(rest), terse, tty))
+      ambient(printed(check(workspace, directory, words(rest), terse)))
 
     // `flare`, `flare <profile>`, `flare <path>…` and `flare --terse`: a check.
     case rest =>
       val terse = ui.Terse().present
-      ambient(check(workspace, directory, words(rest), terse, tty))
+      ambient(printed(check(workspace, directory, words(rest), terse)))
+
+// A command's body, printing through streams which are plain where the output is not a
+// terminal: a report piped or redirected is its text alone, with no escape sequences.
+private inline def printed[result](inline body: Stdio ?=> result)
+  ( using stdio: Stdio, resident: Resident )
+:   result =
+
+  body(using Medium.stdio(stdio))
 
 // The configuration, or the status to exit with when there is none to use.
 private def loaded(workspace: Workspace.Outcome)(using Stdio)
@@ -247,8 +254,8 @@ private def loaded(workspace: Workspace.Outcome)(using Stdio)
       ConfigError
 
 private def check
-  ( workspace: Workspace.Outcome, directory: Text, words: List[Text], terse: Boolean, tty: Boolean )
-  ( using Stdio, Console, Environment, WorkingDirectory, Monitor )
+  ( workspace: Workspace.Outcome, directory: Text, words: List[Text], terse: Boolean )
+  ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
 :   Exit | Violations.type | Tool.UsageError.type | NoConfig.type | ConfigError.type |
   ParseFailure.type =
 
@@ -281,9 +288,11 @@ private def check
 
           def work(): Checking.Outcome = Checking.run(profile, pluginConfig, files, sink)
 
-          // A terminal that cannot be initialised costs the board, not the check.
+          // The board is shown on a screen alone: where the output or the input is not a
+          // terminal, `show` only runs the work. A terminal that cannot be initialised costs
+          // the board, not the check.
           val outcome: Checking.Outcome =
-            if !(tty && !plain) then work() else
+            if plain then work() else
               recover:
                 case Terminal.Error() => work()
 
@@ -361,8 +370,8 @@ private def rules(workspace: Workspace.Outcome, words: List[Text])(using Stdio)
 
 private def metrics
   ( workspace: Workspace.Outcome, words: List[Text], force: Boolean, dryRun: Boolean,
-    show: Optional[Text], tty: Boolean )
-  ( using Stdio, Console, Environment, WorkingDirectory, Monitor )
+    show: Optional[Text] )
+  ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
 :   Exit | Tool.UsageError.type | NoConfig.type | ConfigError.type | ParseFailure.type |
   NoRepository.type | NotesFailed.type =
 
@@ -381,7 +390,7 @@ private def metrics
         Repository.locate(config.root) match
           case repository: Repository => show match
             case target: Text => showCensus(repository, namespace, profile.name, target)
-            case _            => measure(config, profile, repository, namespace, force, dryRun, tty)
+            case _            => measure(config, profile, repository, namespace, force, dryRun)
 
           case _ =>
             val root = config.root
@@ -420,8 +429,8 @@ private def showCensus(repository: Repository, namespace: Text, profile: Text, t
 
 private def measure
   ( config: Workspace.Config, profile: Workspace.Profile, repository: Repository, namespace: Text,
-    force: Boolean, dryRun: Boolean, tty: Boolean )
-  ( using Stdio, Console, Environment, WorkingDirectory, Monitor )
+    force: Boolean, dryRun: Boolean )
+  ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
 :   Exit | ConfigError.type | ParseFailure.type | NotesFailed.type =
 
   val plugin = config.pluginConfig(profile, census = true)
@@ -472,7 +481,7 @@ private def measure
       (result, perFile)
 
     val (result, perFile) =
-      if !(tty && !terseByDefault) then work() else
+      if terseByDefault then work() else
         recover:
           case Terminal.Error() => work()
 
