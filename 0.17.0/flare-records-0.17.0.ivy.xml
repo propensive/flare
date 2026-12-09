@@ -16,15 +16,15 @@
         <artifact name="flare-records" type="jar" ext="jar" conf="compile"/>
     </publications>
     <dependencies>
-        <dependency org="dev.propensive" name="stratiform-core" rev="0.79.0" conf="compile->compile;runtime->runtime"/>
-        <dependency org="dev.propensive" name="contingency-core" rev="0.79.0" conf="compile->compile;runtime->runtime"/>
-        <dependency org="dev.propensive" name="gossamer-core" rev="0.79.0" conf="compile->compile;runtime->runtime"/>
-        <dependency org="dev.propensive" name="vacuous-core" rev="0.79.0" conf="compile->compile;runtime->runtime"/>
+        <dependency org="dev.propensive" name="stratiform-core" rev="0.81.0" conf="compile->compile;runtime->runtime"/>
+        <dependency org="dev.propensive" name="contingency-core" rev="0.81.0" conf="compile->compile;runtime->runtime"/>
+        <dependency org="dev.propensive" name="gossamer-core" rev="0.81.0" conf="compile->compile;runtime->runtime"/>
+        <dependency org="dev.propensive" name="vacuous-core" rev="0.81.0" conf="compile->compile;runtime->runtime"/>
         <dependency 
-        org="org.scala-lang" name="scala-library" rev="3.10.0-pro-1.1.4" conf="compile->compile;runtime->runtime">
+        org="org.scala-lang" name="scala-library" rev="3.11.0-162bd4b902a4d7cc-pro-1.6.5" conf="compile->compile;runtime->runtime">
 </dependency>
         <dependency 
-        org="org.scala-lang" name="proscala-library_3" rev="3.10.0-pro-1.1.4" conf="compile->compile;runtime->runtime">
+        org="org.scala-lang" name="proscala-library_3" rev="3.11.0-162bd4b902a4d7cc-pro-1.6.5" conf="compile->compile;runtime->runtime">
 </dependency>
     </dependencies>
 </ivy-module>
