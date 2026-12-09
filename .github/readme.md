@@ -127,10 +127,11 @@ While it runs in a terminal, it shows a board — Pyrocosm's `Board`, the same o
 test run on — whose content panel scrolls the findings as each file is checked and whose status
 panel gauges how many files have been parsed and then checked; the report is printed once the
 board closes. `metrics` shows the same board for parsing and counting, listing each file's
-counts as they arrive. With `--terse`, or under GitHub Actions, or when the output is not a
-terminal, it prints one `path:line:column: level: [code] message` line per finding instead,
-with no board. It exits non-zero when any error-severity rule fired
-(status 1) or a source failed to parse (status 5).
+counts as they arrive. With `--terse`, or under GitHub Actions or a coding agent, it prints one
+`path:line:column: level: [code] message` line per finding instead, with no board. Where the
+output or the input is not a terminal there is no board either; and where the output is piped,
+or redirected to a file, whatever is printed is plain text, with no escape sequences. It exits
+non-zero when any error-severity rule fired (status 1) or a source failed to parse (status 5).
 
 The compiler is invoked on the profile's sources and stopped after the last phase any enabled
 rule needs — the parser, for every rule so far — so a check costs a parse and needs no
