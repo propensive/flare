@@ -289,7 +289,7 @@ object Assessing:
               case error: Llm.Error =>
                 val label = pyrocosm.Bolts(FlareBolts.client, 12).carrying(error.bolt).label
                 progress(t"$label a batch failed: ${error.message}")
-                Nil
+                sci.Nil
 
     val recordedJudgements: Boolean =
       dryRun || judged.values.stdlib.forall: j => Recording.record(repository, j)
