@@ -121,17 +121,17 @@ final class Dashboard():
   private var census: Optional[(Target, Long, List[Census.Record])] = Unset
 
   @scala.caps.unsafe.untrackedCaptures
-  private var lastNavigation: List[Block] = Nil
+  private var lastNavigation: Sequence[Block] = Sequence()
 
   @scala.caps.unsafe.untrackedCaptures
-  private var lastSummary: List[Block] = Nil
+  private var lastSummary: Sequence[Block] = Sequence()
 
-  val navigation: Live[List[Block]] = Live(Nil)
+  val navigation: Live[Sequence[Block]] = Live(Sequence())
 
-  val findings: Live[List[Block]] =
-    Live(List(Block.paragraph(t"Choose a profile and press Check.")))
+  val findings: Live[Sequence[Block]] =
+    Live(Sequence(Block.paragraph(t"Choose a profile and press Check.")))
 
-  val summary: Live[List[Block]] = Live(Nil)
+  val summary: Live[Sequence[Block]] = Live(Sequence())
   val enabled: Live[Boolean] = Live(true)
 
   val interface: Interface =
@@ -234,13 +234,14 @@ final class Dashboard():
       lastSummary = summary0
       summary() = summary0
 
-  private def failure(message: Text): List[Block] =
-    List(Block.Paragraph(List(Inline.Toned(Tone.Failure, Inline.text(message)))))
+  private def failure(message: Text): Sequence[Block] =
+    Sequence(Block.Paragraph(List(Inline.Toned(Tone.Failure, Inline.text(message)))))
 
   // The check in flight, as the interface's one activity: its gauge, captioned by the stage.
   private def progress(target: Target, gauge: pyrocosm.Status, caption: Text): Unit =
     val label = Inline.text(t"Checking ${target.profile}")
-    interface.activities() = List(Activity(t"check", label, gauge, state = Inline.text(caption)))
+    val activity = Activity(t"check", label, gauge, state = Inline.text(caption))
+    interface.activities() = Sequence(activity)
 
   // Checks the profile, the findings scrolling into the primary panel as they are found under
   // a gauge in the masthead, then shows the whole outcome at the head of the findings. The
@@ -250,7 +251,7 @@ final class Dashboard():
     running = true
     enabled() = false
     filter = Unset
-    findings() = Nil
+    findings() = Sequence()
     progress(target, pyrocosm.Status.Indeterminate(), t"Starting")
 
     try
@@ -265,7 +266,7 @@ final class Dashboard():
               if !plugin.errors.nil then
                 val heading = Inline.text(t"Profile `${profile.name}` could not be used")
                 val reasons = plugin.errors.map(Block.paragraph)
-                findings() = List(Block.Notice(Tone.Failure, heading, reasons))
+                findings() = Sequence(Block.Notice(Tone.Failure, heading, reasons))
               else
                 val files = safely(Sources.expand(config.root, profile, Nil)).or(Nil)
 
@@ -292,14 +293,14 @@ final class Dashboard():
 
         case Workspace.Outcome.Invalid(file, errors) =>
           val heading = Inline.text(t"$file could not be used")
-          findings() = List(Block.Notice(Tone.Failure, heading, errors.map(Block.paragraph)))
+          findings() = Sequence(Block.Notice(Tone.Failure, heading, errors.map(Block.paragraph)))
 
     catch case error: Exception =>
       val reason = Optional(error.getMessage).let(_.tt).or(error.getClass.getName.nn.tt)
       findings() = failure(t"The check failed: $reason")
 
     finally
-      interface.activities() = Nil
+      interface.activities() = Sequence()
       running = false
       enabled() = true
 
@@ -321,7 +322,7 @@ final class Dashboard():
 
         List(Block.Paragraph(List(Inline.Toned(Tone.Success, Inline.text(message)))))
 
-    findings() = outcome(last) :: listed
+    findings() = (outcome(last) :: listed).to[Sequence]
 
   private def outcome(last: Checked): Block =
     val all: List[Report.Finding] = last.outcome.all
@@ -362,7 +363,7 @@ final class Dashboard():
 
   // Every project's profiles, the selected one marked, then the rules the latest check
   // found, each with its count, the filtering one marked.
-  private def navigationBlocks(): List[Block] =
+  private def navigationBlocks(): Sequence[Block] =
     val known: List[Workspace.Config] = Dashboard.known
 
     val projects: List[Block] =
@@ -398,11 +399,11 @@ final class Dashboard():
 
         List(Block.Heading(3, Inline.text(t"Rules")), Block.Listing(false, items))
 
-    projects + rules
+    (projects + rules).to[Sequence]
 
   // The latest check's summary — the rules that fired, tabled and charted — and the census
   // recorded for the selected profile.
-  private def summaryBlocks(): List[Block] =
+  private def summaryBlocks(): Sequence[Block] =
     val report: List[Block] = checked.lay(Nil: List[Block]): (last: Checked) =>
       val all: List[Report.Finding] = last.outcome.all
       def frequency(rule: Text): Int = all.filter(_.rule == rule).size
@@ -435,7 +436,7 @@ final class Dashboard():
 
       Block.Heading(3, Inline.text(t"Census")) :: censusBlocks(target, records)
 
-    report + measured
+    (report + measured).to[Sequence]
 
   // The census, oldest first, as a sparkline per indicator and a table of every measurement,
   // newest first.
