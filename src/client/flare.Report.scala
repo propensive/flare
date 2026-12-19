@@ -125,8 +125,13 @@ object Report:
   private def highlighted(line: Text): Block.Line =
     safely(Scala.highlight(line).modelLines.head).or(Block.Line(List(pyrocosm.Token.plain(line))))
 
-  // Rule, count, severity.
-  def summary(findings: List[Finding], files: Int): Block =
+  // Rule, count, severity: in English for a terminal, and in its reader's language on the
+  // dashboard.
+  def summary
+    ( findings: List[Finding], files: Int, locale: Locale[Phrases.Spoken] = Phrases.english )
+  :   Block =
+
+    given Locale[Phrases.Spoken] = locale
     val rules: List[Text] = findings.map(_.rule).distinct
 
     val rows: List[Block.Row] =
@@ -139,19 +144,19 @@ object Report:
           ( List
               ( Block.Cell(List(Inline.Toned(tone, Inline.text(named(rule))))),
                 Block.Cell(List(Inline.Numeral(hits.size.toDouble, 0))),
-                Block.Cell(Inline.text(if error then t"error" else t"warning")) ) )
+                Block.Cell(Inline.text(if error then Phrases.error() else Phrases.warning())) ) )
 
-    val caption =
-      if findings.nil then t"No violations in $files files"
-      else t"${findings.size} violations in $files files"
+    val caption: Text =
+      if findings.nil then Phrases.noViolationsIn(files.show)()
+      else Phrases.violationsIn(findings.size.show, files.show)()
 
     if rows.nil then Block.Paragraph(List(Inline.Toned(Tone.Success, Inline.text(caption))))
     else
       Block.Table
         ( List
-            ( Block.Column(Inline.text(t"Rule")),
-              Block.Column(Inline.text(t"Count"), Block.Alignment.End, numeric = true),
-              Block.Column(Inline.text(t"Severity")) ),
+            ( Block.Column(Inline.text(Phrases.rule())),
+              Block.Column(Inline.text(Phrases.count()), Block.Alignment.End, numeric = true),
+              Block.Column(Inline.text(Phrases.severity())) ),
           rows,
           Inline.text(caption) )
 

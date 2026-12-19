@@ -36,7 +36,8 @@ import java.util.concurrent as juc
 
 import soundness.*
 import dysasymptotics.linearSize
-import pyrocosm.{Action, Activity, Block, Control, Event, Hints, Inline, Interface, Live, Panel}
+import pyrocosm.{Action, Activity, Audience, Block, Control, Event, Hints, Inline, Interface}
+import pyrocosm.{Live, Panel}
 import pyrocosm.{Timing, Tone, Tool, WebService, hints}
 
 // The dashboard as the web front-end `Tool` serves from the daemon: launched once, for as long
@@ -51,10 +52,16 @@ object Dashboard:
   // Served until `stop`, as every tool's web front-end is (`WebService`): the ticker drives the
   // dashboard a few times a second for as long as the front-end runs, which is what notices a
   // project newly registered, runs a requested check, and reads a selected profile's census;
-  // nothing runs on the front-end's threads.
-  val web: Tool.Web = WebService(): () =>
-    val dashboard = Dashboard()
+  // nothing runs on the front-end's threads. Each session's dashboard is built for whoever it
+  // is for, and says Flare's words in the first of their languages it has them in.
+  val web: Tool.Web = WebService.attending(): (audience: Audience) =>
+    val dashboard = Dashboard(locale(audience))
     WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
+
+  // The locale Flare's words are said in to a reader: the first of their languages Flare has
+  // words for, a region's as its language's, and English where it has none of them.
+  def locale(audience: Audience): Locale[Phrases.Spoken] =
+    Phrases.locale(pyrocosm.Tongue.choose(audience.languages, Phrases.spoken))
 
   // The projects the daemon has seen, by root: every invocation registers the configuration it
   // loads, so the dashboard offers each project's profiles whichever shell flare was run from,
@@ -79,8 +86,12 @@ object Dashboard:
 
 // The dashboard: every known project's profiles to choose from; the chosen profile's latest
 // check — its findings as they arrive, then filtered by rule — and its summary: the rules that
-// fired, and the census `flare metrics` has recorded for it, commit by commit.
-final class Dashboard():
+// fired, and the census `flare metrics` has recorded for it, commit by commit. Its own words are
+// said in its reader's language (`locale`); what a rule says of a source, a profile's and an
+// indicator's name, and why a configuration could not be used are as they were written.
+final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
+  private given Locale[Phrases.Spoken] = locale
+
   // A profile in a project, as the navigation offers it.
   private case class Target(root: Text, profile: Text)
 
@@ -129,7 +140,7 @@ final class Dashboard():
   val navigation: Live[Sequence[Block]] = Live(Sequence())
 
   val findings: Live[Sequence[Block]] =
-    Live(Sequence(Block.paragraph(t"Choose a profile and press Check.")))
+    Live(Sequence(Block.paragraph(Phrases.choose())))
 
   val summary: Live[Sequence[Block]] = Live(Sequence())
   val enabled: Live[Boolean] = Live(true)
@@ -141,7 +152,7 @@ final class Dashboard():
           ( Panel
               ( Panel.Id(t"profiles"),
                 Panel.Role.Navigation,
-                Inline.text(t"Profiles"),
+                Inline.text(Phrases.profiles()),
                 navigation,
                 Panel.Priority.Important ),
             Panel
@@ -154,10 +165,10 @@ final class Dashboard():
             Panel
               ( Panel.Id(t"summary"),
                 Panel.Role.Primary,
-                Inline.text(t"Summary"),
+                Inline.text(Phrases.summary()),
                 summary,
                 Panel.Priority.Important ) ),
-        controls = List(Control.Button(Inline.text(t"Check"), checkAction, enabled)) )
+        controls = List(Control.Button(Inline.text(Phrases.check()), checkAction, enabled)) )
 
   private def profileAction(target: Target): Action =
     profileActions.computeIfAbsent(target, _ => Action(t"${target.root}:${target.profile}")).nn
@@ -239,7 +250,7 @@ final class Dashboard():
 
   // The check in flight, as the interface's one activity: its gauge, captioned by the stage.
   private def progress(target: Target, gauge: pyrocosm.Status, caption: Text): Unit =
-    val label = Inline.text(t"Checking ${target.profile}")
+    val label = Inline.text(Phrases.checkingProfile(target.profile)())
     val activity = Activity(t"check", label, gauge, state = Inline.text(caption))
     interface.activities() = Sequence(activity)
 
@@ -252,7 +263,7 @@ final class Dashboard():
     enabled() = false
     filter = Unset
     findings() = Sequence()
-    progress(target, pyrocosm.Status.Indeterminate(), t"Starting")
+    progress(target, pyrocosm.Status.Indeterminate(), Phrases.starting())
 
     try
       Workspace.load(target.root) match
@@ -264,7 +275,7 @@ final class Dashboard():
               val plugin = config.pluginConfig(profile)
 
               if !plugin.errors.nil then
-                val heading = Inline.text(t"Profile `${profile.name}` could not be used")
+                val heading = Inline.text(Phrases.unusableProfile(profile.name)())
                 val reasons = plugin.errors.map(Block.paragraph)
                 findings() = Sequence(Block.Notice(Tone.Failure, heading, reasons))
               else
@@ -273,8 +284,10 @@ final class Dashboard():
                 val sink: Checking.Sink = new Checking.Sink:
                   def aborted: Boolean = false
 
+                  // The stage is the checker's to name, in English, for a terminal; it has
+                  // one, which is said here in the reader's language.
                   def gauge(status0: pyrocosm.Status, caption: Text): Unit =
-                    progress(target, status0, caption)
+                    progress(target, status0, Phrases.checking())
 
                   def found(finding: Report.Finding, text: Text): Unit =
                     findings.append(Report.excerpt(config.root, finding, text))
@@ -284,20 +297,19 @@ final class Dashboard():
                 showFindings()
 
             case _ =>
-              findings() =
-                failure(t"The profile `${target.profile}` is no longer defined in ${target.root}")
+              findings() = failure(Phrases.undefinedProfile(target.profile, target.root)())
 
         case Workspace.Outcome.Missing =>
           val label = pyrocosm.Bolts(FlareBolts.client, 1, 1).label
           findings() = failure(t"$label No .pyrocosm/flare/config.tel was found at ${target.root}")
 
         case Workspace.Outcome.Invalid(file, errors) =>
-          val heading = Inline.text(t"$file could not be used")
+          val heading = Inline.text(Phrases.unusableFile(file)())
           findings() = Sequence(Block.Notice(Tone.Failure, heading, errors.map(Block.paragraph)))
 
     catch case error: Exception =>
       val reason = Optional(error.getMessage).let(_.tt).or(error.getClass.getName.nn.tt)
-      findings() = failure(t"The check failed: $reason")
+      findings() = failure(Phrases.checkFailed(reason)())
 
     finally
       interface.activities() = Sequence()
@@ -317,8 +329,8 @@ final class Dashboard():
           Report.excerpt(last.config.root, finding, texts.at(finding.path).or(t""))
       else
         val message: Text =
-          filter.lay(t"No violations in ${last.outcome.files.show} files"): (rule: Text) =>
-            t"Nothing under the rule ${Report.named(rule)}"
+          filter.lay(Phrases.noViolationsIn(last.outcome.files.show)()): (rule: Text) =>
+            Phrases.nothingUnder(Report.named(rule))()
 
         List(Block.Paragraph(List(Inline.Toned(Tone.Success, Inline.text(message)))))
 
@@ -331,16 +343,19 @@ final class Dashboard():
       if last.outcome.errors then Tone.Failure else if all.nil then Tone.Success else Tone.Warning
 
     val verdict: Text =
-      if all.nil then t"No violations" else if last.outcome.errors then t"Errors" else t"Warnings"
+      if all.nil then Phrases.noViolations()
+      else if last.outcome.errors then Phrases.errors()
+      else Phrases.warnings()
 
     Block.Paragraph
       ( List
           ( Inline.Toned(tone, Inline.text(verdict)),
-            Inline.Textual(t"  "),
+            Inline.Textual(t"  ${Phrases.findingsBefore()}"),
             Inline.Numeral(all.size.toDouble, 0),
-            Inline.Textual(t" findings in "),
+            Inline.Textual(Phrases.findingsBetween()),
             Inline.Numeral(last.outcome.files.toDouble, 0),
-            Inline.Textual(t" files · ${last.profile.name} · ${when(last.finished)}") ) )
+            Inline.Textual
+              ( t"${Phrases.findingsAfter()} · ${last.profile.name} · ${when(last.finished)}" ) ) )
 
   private def history(target: Target): List[Census.Record] =
     given WorkingDirectory = () => target.root
@@ -368,7 +383,7 @@ final class Dashboard():
 
     val projects: List[Block] =
       if known.nil
-      then List(Block.paragraph(t"No project yet: run flare in one, and its profiles appear here."))
+      then List(Block.paragraph(Phrases.noProject()))
       else known.bind[List[Block], Block, List[Block]]: (config: Workspace.Config) =>
         val name: Text = Text(config.root.s.substring(config.root.s.lastIndexOf('/') + 1).nn)
 
@@ -397,7 +412,7 @@ final class Dashboard():
 
             Block.Item(List(Block.Paragraph(label)), ruleAction(rule))
 
-        List(Block.Heading(3, Inline.text(t"Rules")), Block.Listing(false, items))
+        List(Block.Heading(3, Inline.text(Phrases.rules())), Block.Listing(false, items))
 
     (projects + rules).to[Sequence]
 
@@ -427,14 +442,14 @@ final class Dashboard():
 
           List(Block.Chart(Block.Chart.Kind.Bars, series))
 
-      Report.summary(ordered, last.outcome.files) :: chart
+      Report.summary(ordered, last.outcome.files, locale) :: chart
 
     val measured: List[Block] = selected.lay(Nil: List[Block]): (target: Target) =>
       val records: List[Census.Record] =
         census.lay(Nil: List[Census.Record]): (entry: (Target, Long, List[Census.Record])) =>
           if entry(0) == target then entry(2) else Nil
 
-      Block.Heading(3, Inline.text(t"Census")) :: censusBlocks(target, records)
+      Block.Heading(3, Inline.text(Phrases.census())) :: censusBlocks(target, records)
 
     (report + measured).to[Sequence]
 
@@ -442,14 +457,14 @@ final class Dashboard():
   // newest first.
   private def censusBlocks(target: Target, records: List[Census.Record]): List[Block] =
     if records.nil then
-      val absent = Inline.text(t"No census is recorded for ${target.profile}; ")
+      val absent = Inline.text(Phrases.noCensusBefore(target.profile)())
 
       List
         ( Block.Paragraph
             ( List
                 ( Inline.Toned(Tone.Muted, absent),
                   Inline.Reference(t"flare metrics"),
-                  Inline.Toned(Tone.Muted, Inline.text(t" records one.")) ) ) )
+                  Inline.Toned(Tone.Muted, Inline.text(Phrases.noCensusAfter())) ) ) )
     else
       val named: List[Text] = records.bind[List[Text], Text, List[Text]](_.totals.map(_(0)))
       val indicators: List[Text] = List.from(named.distinct.stdlib.sortBy(_.s))
@@ -465,7 +480,9 @@ final class Dashboard():
       val chart: Block = Block.Chart(Block.Chart.Kind.Sparkline, series)
 
       val headings: List[Block.Column] =
-        List(Block.Column(Inline.text(t"Commit")), Block.Column(Inline.text(t"Committed")))
+        List
+          ( Block.Column(Inline.text(Phrases.commit())),
+            Block.Column(Inline.text(Phrases.committed())) )
 
       val measures: List[Block.Column] =
         indicators.map: (indicator: Text) =>
@@ -486,8 +503,6 @@ final class Dashboard():
 
           Block.Row(List(commit, date) + counts)
 
-      val caption: List[Inline] =
-        if records.size == 1 then Inline.text(t"1 measurement over the latest 200 commits")
-        else Inline.text(t"${records.size.show} measurements over the latest 200 commits")
+      val caption: List[Inline] = Inline.text(Phrases.measurements(records.size)())
 
       List(chart, Block.Table(columns, rows, caption))
