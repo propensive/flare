@@ -42,22 +42,11 @@ import soundness.*
 // No `Locale` is in scope here, and none should be: `|` on a `Polyglot` picks one language at
 // once where it finds one.
 object Phrases:
-  import pyrocosm.Tongue.{it, pt, ru, zh, ja}
+  import pyrocosm.Tongue.{en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko}
 
   // The languages Flare's dashboard is written in: those Pyrocosm's interface is.
   type Spoken = en & fr & de & es & it & pt & pl & ru & zh & ja & tr & id & ko
   type Phrase = Polyglot[Text, Spoken]
-
-  // Turkish, Indonesian and Korean, as `pyrocosm.Tongue` has Italian and the rest, until the
-  // Pyrocosm this is built against has them too.
-  object tr extends cosmopolite.Language(t"tr") { type Code = tr }
-  trait tr
-
-  object id extends cosmopolite.Language(t"id") { type Code = id }
-  trait id
-
-  object ko extends cosmopolite.Language(t"ko") { type Code = ko }
-  trait ko
 
   private val tongues: List[cosmopolite.Language { type Code >: Spoken }] =
     List(en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko)

@@ -34,7 +34,9 @@ package flare
 
 import scala.caps
 
-import soundness.*
+// `Report` here is Flare's own: the umbrella import leaves out probably's, which reaches the
+// classpath through anthology.
+import soundness.{Report as _, *}
 import backstops.silentBackstop
 import dysasymptotics.linearSize
 import interpreters.posixInterpreter

@@ -34,7 +34,9 @@ package flare
 
 import java.util.concurrent as juc
 
-import soundness.*
+// `Report` here is Flare's own: the umbrella import leaves out probably's, which reaches the
+// classpath through anthology.
+import soundness.{Report as _, *}
 import dysasymptotics.linearSize
 import pyrocosm.{Action, Activity, Audience, Block, Control, Event, Hints, Inline, Interface}
 import pyrocosm.{Live, Panel}
