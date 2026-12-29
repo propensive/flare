@@ -40,9 +40,9 @@ import soundness.{Report as _, *}
 import dysasymptotics.linearSize
 import interpreters.posixInterpreter
 import probates.cancelProbate
-import pyrocosm.Boards.show
 import pyrocosm.standardRendering.given
-import pyrocosm.{Block, Board, Inline, Manner, Status as Gauge, TerminalRenderer, Tool}
+import pyrocosm.{Attend, Block, Board, Boards, Inline, Manner, Status as Gauge}
+import pyrocosm.{TerminalRenderer, Tool}
 import pyrocosm.{ambient, operands, strays, words}
 import threads.platformThreads
 
@@ -294,11 +294,14 @@ private def loaded(workspace: Workspace.Outcome)(using Stdio)
       errors.each: (error: Text) => Err.println(t"  $error")
       Tool.Misconfigured
 
+// What a check can end with, once it has a profile to check.
+private type Checked = Exit | Tool.Failed.type | ParseFailure.type | Tool.Aborted.type
+
 private def check
   ( workspace: Workspace.Outcome, directory: Text, words: List[Text], terse: Boolean )
-  ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
+  ( using Cli, Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
 :   Exit | Tool.Failed.type | Tool.UsageError.type | Tool.Missing.type | Tool.Misconfigured.type |
-  ParseFailure.type =
+  ParseFailure.type | Tool.Aborted.type =
 
   loaded(workspace) match
     case Tool.Missing       => Tool.Missing
@@ -325,34 +328,38 @@ private def check
           // `--terse` asked; and with a workflow's annotations besides, in GitHub Actions.
           val manner: Manner = Manner.detect(terse)
 
-          // The board: findings scroll into its content panel as each file is checked, under
-          // a gauge of files parsed and then checked; the report follows once it has closed.
-          val board = Board(t"flare: ${profile.name}")
-          val sink: Checking.Sink = Checking.Sink(board, config.root)
+          val renderer: TerminalRenderer = TerminalRenderer()
 
-          def work(): Checking.Outcome = Checking.run(profile, pluginConfig, files, sink)
+          // The board is a rich report's, on a screen: findings scroll into its content panel
+          // as each file is checked, under a gauge of files parsed and then checked, and are
+          // printed once it has closed. Where there is none, each finding is printed as it
+          // is found, in the report's manner.
+          val board: Optional[Board] = Boards.board(t"flare: ${profile.name}", manner)
+          val reporter: Boards.Reporter = Boards.reporter(board, Flare.columns, manner)
 
-          // The board is shown on a screen alone: where the output or the input is not a
-          // terminal, `show` only runs the work. A terminal that cannot be initialised costs
-          // the board, not the check.
-          val outcome: Checking.Outcome =
-            if manner.terse then work() else
-              recover:
-                case Terminal.Error() => work()
+          // An interrupt, or leaving the board, calls the check off: the files not yet
+          // checked are left, and the command ends as one which was interrupted does.
+          Attend.aborting[Checked](board): (watch: Attend.Watch) =>
+            val sink: Checking.Sink = Checking.Sink(board, reporter, watch, config.root)
 
-              . protect(board.show()(work()))
+            val outcome: Checking.Outcome =
+              Boards.showing(board)(Checking.run(profile, pluginConfig, files, sink))
 
-          if board.aborted then Err.println(t"flare: the check was abandoned")
+            // Each finding is a diagnostic, and so is printed on standard error; the table
+            // of the rules which fired is the check's result, on standard output. A check
+            // which was called off has no result, and says so after what it had found.
+            val found: List[Block] = if reporter.streamed then Nil else reporter.problems
 
-          // Each finding is a diagnostic, and so is printed on standard error; the table of
-          // the rules which fired is the check's result, on standard output.
-          val excerpts: List[Block] = Report.excerpts(config.root, outcome.all, outcome.texts)
-          val summary: Block = Report.summary(outcome.all, files.size)
-          Flare.report(excerpts + List(summary), manner, TerminalRenderer())
+            if sink.aborted then
+              Flare.report(found, manner, renderer)
+              Err.println(t"flare: the check was abandoned")
+            else
+              val summary: Block = Report.summary(outcome.all, files.size)
+              Flare.report(found + List(summary), manner, renderer)
 
-          if !outcome.parseErrors.nil then ParseFailure
-          else if outcome.findings.exists(_.error) then Tool.Failed
-          else Exit.Ok
+            if !outcome.parseErrors.nil then ParseFailure
+            else if outcome.findings.exists(_.error) then Tool.Failed
+            else Exit.Ok
 
       case _ =>
         Tool.UsageError
@@ -488,7 +495,10 @@ private def measure
     val files = safely(Sources.expand(config.root, profile, Nil)).or(Nil)
     val features = profile.languages.map(_.s).stdlib
 
-    val board = Board(t"flare metrics: ${profile.name}")
+    // The board is a rich report's, on a screen; where there is none the count goes unshown
+    // until its table is printed.
+    val manner: Manner = Manner.detect()
+    val board: Optional[Board] = Boards.board(t"flare metrics: ${profile.name}", manner)
 
     def work(): (flare.Frontend.Result, List[(Text, List[(Text, Int)])]) =
       val parsed: Atomic[Int] = Atomic(0)
@@ -498,7 +508,7 @@ private def measure
         flare.Frontend.run(files, profile.languages, t"parser"): (phase: String) =>
           if phase == "parser" then
             val progress = Gauge.Reckoning(parsed.since(_ + 1).toLong, files.size.toLong)
-            board.gauge(progress, t"Parsing")
+            board.let(_.gauge(progress, t"Parsing"))
 
       val perFile: List[(Text, List[(Text, Int)])] =
         result.units.map: (unit: flare.Frontend.Parsed) =>
@@ -506,7 +516,7 @@ private def measure
             Linter.check(pluginConfig, unit.path.s, unit.text.s, unit.tree, unit.source, features)
 
           val progress = Gauge.Reckoning(counted.since(_ + 1).toLong, result.units.size.toLong)
-          board.gauge(progress, t"Counting")
+          board.let(_.gauge(progress, t"Counting"))
 
           val relative =
             if unit.path.starts(t"${config.root}/") then unit.path.skip(config.root.length + 1)
@@ -518,20 +528,13 @@ private def measure
 
           if !counts.nil then
             val listed = counts.map { (i: Text, n: Int) => t"$i $n" }.join(t", ")
-            board.append(Block.Paragraph(Inline.text(t"$relative: $listed")))
+            board.let(_.append(Block.Paragraph(Inline.text(t"$relative: $listed"))))
 
           (relative, counts)
 
       (result, perFile)
 
-    val manner: Manner = Manner.detect()
-
-    val (result, perFile) =
-      if manner.terse then work() else
-        recover:
-          case Terminal.Error() => work()
-
-        . protect(board.show()(work()))
+    val (result, perFile) = Boards.showing(board)(work())
 
     val totals = Census.totals(perFile)
 

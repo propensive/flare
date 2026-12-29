@@ -36,7 +36,7 @@ package flare
 // classpath through anthology.
 import soundness.{Report as _, *}
 import dysasymptotics.linearSize
-import pyrocosm.{Board, Status as Gauge}
+import pyrocosm.{Attend, Board, Boards, Status as Gauge}
 
 // `flare.Frontend`, qualified throughout: the `soundness.*` wildcard exports scintillate's
 // `Frontend` too, now that the web front-end is on the classpath.
@@ -47,13 +47,18 @@ import pyrocosm.{Board, Status as Gauge}
 // board, or the dashboard's cells — and can call the check off.
 object Checking:
   object Sink:
-    // A board: each finding scrolls in as an excerpt, beneath the gauge, as it is found.
-    def apply(board: Board, root: Text): Sink = new Sink:
-      def aborted: Boolean = board.aborted
-      def gauge(status: Gauge, caption: Text): Unit = board.gauge(status, caption)
+    // A command's: each finding goes to its reporter as an excerpt, as it is found, which
+    // scrolls it into the board beneath the gauge, or prints it at once where there is no
+    // board. The check is called off by an interrupt, or by leaving the board.
+    def apply(board: Optional[Board], reporter: Boards.Reporter, watch: Attend.Watch, root: Text)
+    :   Sink =
 
-      def found(finding: Report.Finding, text: Text): Unit =
-        board.append(Report.excerpt(root, finding, text))
+      new Sink:
+        def aborted: Boolean = watch.interrupted || board.lay(false)(_.aborted)
+        def gauge(status: Gauge, caption: Text): Unit = board.let(_.gauge(status, caption))
+
+        def found(finding: Report.Finding, text: Text): Unit =
+          reporter.report(Report.excerpt(root, finding, text))
 
   trait Sink:
     def aborted: Boolean
@@ -86,6 +91,13 @@ object Checking:
         if phase == "parser" then
           sink.gauge
             ( Gauge.Reckoning(parsed.since(_ + 1).toLong, files.size.toLong), t"Parsing" )
+
+    // A source which did not parse is found before any which did is checked, and is a finding
+    // as the rest are, so that the sink has every finding of the check, in the outcome's order.
+    result.diagnostics.filter(_.error).each: (diagnostic: flare.Frontend.Diagnostic) =>
+      val text: Text = result.units.seek(_.path == diagnostic.path).lay(t"")(_.text)
+
+      sink.found(Report.unparsed(diagnostic), text)
 
     def check(unit: flare.Frontend.Parsed): List[Report.Finding] =
       if sink.aborted then Nil else
