@@ -517,8 +517,7 @@ object Workspace:
     if errors.nil then Outcome.Loaded(Config(file, root, rules, profiles, models, assessments))
     else Outcome.Invalid(file, errors)
 
-  // Subcommand names, which a profile may not take: `flare <word>` must be unambiguous.
-  val reserved: Set[Text] =
-    Set
-      ( t"check", t"metrics", t"options", t"rules", t"assess", t"serve", t"about", t"install",
-        t"quit" )
+  // Subcommand names, which a profile may not take: `flare <word>` must be unambiguous. They
+  // are flare's own and those every Pyrocosm tool has, which are Pyrocosm's to list, so that
+  // one it adds is reserved here without being written here.
+  val reserved: Set[Text] = (ui.own + Tool.ui.standard).map(_.name).to[Set]

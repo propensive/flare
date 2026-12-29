@@ -82,6 +82,9 @@ object ui:
         "have a model judge a profile's candidate definitions against an assessment rule, and " +
           "record the verdicts in git notes" )
 
+  // Flare's own subcommands: what a profile may not be named, with Pyrocosm's.
+  val own: List[Subcommand] = List(Check, Metrics, Options, Rules, Assess)
+
   val Terse  = Flag[Unit]("terse", false, List('t'), "one plain line per finding, for logs and CI")
   val Force  = Flag[Unit]("force", false, List('f'), "overwrite an existing note")
   val DryRun = Flag[Unit]("dry-run", false, List('n'), "print the census without writing any note")

@@ -2146,6 +2146,13 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == Nil)
 
+    suite(m"Reserved names"):
+      test(m"A profile may take the name of no subcommand, flare's own or Pyrocosm's"):
+        val reserved: Set[String] = Workspace.reserved.stdlib.map(_.toString)
+        List("check", "assess", "help", "swarm", "upgrade", "default").filter(reserved)
+
+      . assert(_ == List("check", "assess", "help", "swarm", "upgrade"))
+
     suite(m"Linter"):
       test(m"The linter reports violations with severities and the census"):
         val parsed = parse("val x = y.asInstanceOf[Int] \n")
