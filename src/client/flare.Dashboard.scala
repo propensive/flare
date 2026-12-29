@@ -402,8 +402,8 @@ final class Dashboard
           Repository.locate(config.root).lay(none): (repository: Repository) =>
             Census.history(repository, profile.notes.or(t"flare"), profile.name, 200)
 
-  // When something happened, as every tool says it (`Timing.ago`).
-  private def when(millis: Long): Text = Timing.ago(Instant.of[Unix](millis))
+  // When something happened, as every tool says it (`Timing.ago`), in the reader's language.
+  private def when(millis: Long): Text = Timing.ago(Instant.of[Unix](millis), locale)
   private def dated(millis: Long): Text = when(millis)
 
   private def marked(chosen: Boolean, label: Text): List[Inline] =
