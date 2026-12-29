@@ -37,29 +37,29 @@ import scala.caps
 // `Report` here is Flare's own: the umbrella import leaves out probably's, which reaches the
 // classpath through anthology.
 import soundness.{Report as _, *}
-import backstops.silentBackstop
 import dysasymptotics.linearSize
 import interpreters.posixInterpreter
 import probates.cancelProbate
 import pyrocosm.Boards.show
 import pyrocosm.standardRendering.given
-import pyrocosm.{ambient, Block, Board, Inline, Invoker, Medium, Status as Gauge, Tool}
+import pyrocosm.{Block, Board, Inline, Invoker, Status as Gauge, Tool}
+import pyrocosm.{ambient, operands, strays, words}
 import threads.platformThreads
 
 // The exit statuses flare can terminate with, declared as objects (a `Status` must be an
 // `object`, not a `val` — soundness#1811) so that the precise union of an `execute` block's
 // result type documents them: `Status.Admissible` reifies the union, and the manpage's EXIT
 // STATUS section is generated from it.
-// `UsageError` and `Tool.NoCredential` are Pyrocosm's; a tool's own are numbered from 32, so that
-// none collides with the standard ones.
-object Violations extends Status(1, t"one or more error-severity violations were reported")
-object NoConfig extends Status(3, t"no .pyrocosm/flare/config.tel was found")
-object ConfigError extends Status(4, t"the configuration file could not be used")
-object ParseFailure extends Status(5, t"a source file could not be parsed")
-object NoRepository extends Status(6, t"the project is not in a git repository")
-object NotesFailed extends Status(7, t"the git notes could not be written or read")
-object ModelFailed extends Status(32, t"the model could not be consulted")
-object AssessIncomplete extends Status(33, t"some candidates were not judged")
+// The statuses every tool shares are Pyrocosm's, and are used here by its names: `Tool.Failed`
+// (1) where error-severity violations were reported, `Tool.Missing` (3) where there is no
+// `.pyrocosm/flare/config.tel`, `Tool.Misconfigured` (17) where the configuration could not be
+// used, with `Tool.UsageError` (2) and `Tool.NoCredential` (16). Flare's own are numbered from
+// 32, in the order they are declared, so that none collides with those; the suite checks it.
+object ParseFailure extends Status(32, t"a source file could not be parsed")
+object NoRepository extends Status(33, t"the project is not in a git repository")
+object NotesFailed extends Status(34, t"the git notes could not be written or read")
+object ModelFailed extends Status(35, t"the model could not be consulted")
+object AssessIncomplete extends Status(36, t"some candidates were not judged")
 
 // Flare's user interface, in one namespace: its subcommands and flags. The object exists so each
 // can carry its natural name without a package-level `val` shadowing a Soundness export of the
@@ -81,6 +81,21 @@ object ui:
       ( "assess",
         "have a model judge a profile's candidate definitions against an assessment rule, and " +
           "record the verdicts in git notes" )
+
+  // Flare's own subcommands: what a profile may not be named, with Pyrocosm's, and what a
+  // command line which names none of them is shown.
+  val own: List[Subcommand] = List(Check, Metrics, Options, Rules, Assess)
+
+  // How each command is written, as a usage error says it (`Tool#misuse`).
+  object synopsis:
+    val check: Text = t"flare [check] [--terse] [<profile>] [<path>...]"
+    val options: Text = t"flare options [<profile>]"
+    val rules: Text = t"flare rules [<profile>]"
+    val metrics: Text = t"flare metrics [--force] [--dry-run] [--show <commit>] [<profile>]"
+
+    val assess: Text =
+      t"flare assess [--force] [--dry-run] [--show <commit>] [--limit <n>] [--report] " +
+        t"[<rule>...] [<profile>]"
 
   val Terse  = Flag[Unit]("terse", false, List('t'), "one plain line per finding, for logs and CI")
   val Force  = Flag[Unit]("force", false, List('f'), "overwrite an existing note")
@@ -124,29 +139,42 @@ private def terse(root: Text, findings: List[Report.Finding])(using Stdio): Unit
     val where = t"${Report.relative(root, finding.path)}:${finding.line}:${finding.column}"
     Out.println(t"$where: $level: ${finding.label} ${finding.message}")
 
-// A failure as a command reports it before it exits, labelled with the `variant`th variant of
-// `error` in `↯/f.23`: `flare: ↯/f.23.9 <message>`.
+// A failure as a command reports it before it exits, on standard error as every tool does,
+// labelled with the `variant`th variant of `error` in `↯/f.23`: `flare: ↯/f.23.9 <message>`.
+// Error 7 is retired, and its number is not used again: it was a command which named no
+// profile where the configuration has several, or no rule where the profile assesses none,
+// and both are a command line which was not understood, Pyrocosm's `↯/f.14.1` (`misuse`).
 private def failure(error: Int, variant: Int = 0)(message: Text)(using Stdio): Unit =
-  Out.println(t"flare: ${pyrocosm.Bolts(FlareBolts.client, error, variant).label} $message")
+  Flare.complain(pyrocosm.Bolts(FlareBolts.client, error, variant), message)
 
-// The words on the command line that are not flags or their operands.
-private def words(arguments: List[Argument]): List[Text] =
-  def recur(rest: List[Argument], acc: List[Text]): List[Text] = rest match
-    case head :: tail =>
-      val text = head()
+// The words on the command line which are neither options nor the values of options, as
+// Pyrocosm's `operands` tells them apart: `--show` and `--limit` are the options which take a
+// value, so the word after one is not a profile, a rule or a path.
+private def named(arguments: List[Argument]): List[Text] =
+  arguments.operands(List(ui.Show, ui.Limit)).words
 
-      if text == t"--show" || text == t"-s" || text == t"--limit" || text == t"-l"
-      then recur(tail match { case _ :: rest => rest; case _ => tail }, acc)
-      else if text.starts(t"-") then recur(tail, acc)
-      else recur(tail, acc + List(text))
+// The options on the command line which the command does not take, given those it does: an
+// option nothing reads would otherwise be dropped without a word. The settings of the daemon's
+// services may stand on any command line.
+private def stray(arguments: List[Argument], accepted: List[Flag | Setting]): List[Text] =
+  arguments.strays(accepted + Flare.serviceSettings)
 
-    case _ => acc
+// Whether a command line with no subcommand begins with a word flare cannot place: neither a
+// profile of the configuration, nor a path which exists. Such a word is taken for a subcommand
+// flare does not have, and answered with its usage, whether or not there is a configuration:
+// that is asked for only once the command line has been understood.
+private def unplaced(workspace: Workspace.Outcome, directory: Text, words: List[Text]): Boolean =
+  words.head.lay(false): (word: Text) =>
+    val profile: Boolean = workspace match
+      case Workspace.Outcome.Loaded(config) => config.profile(word).present
+      case _                                => false
 
-  recur(arguments, Nil)
+    !profile && !Sources.existent(Sources.resolve(directory, word))
 
 // Which profile the words name, and which paths: the first word is a profile if the configuration
 // defines one of that name; otherwise every word is a path. With one profile it needs no naming;
-// with several, an unnamed profile is a usage error the command reports.
+// with several, an unnamed profile is a usage error, and the third element says why, for the
+// command to add to its synopsis.
 private def select(config: Workspace.Config, words: List[Text])
 :   (Optional[Workspace.Profile], List[Text], Optional[Text]) =
 
@@ -156,8 +184,12 @@ private def select(config: Workspace.Config, words: List[Text])
 
     case _ =>
       val names = config.profiles.map(_.name).join(t", ")
-      val label = pyrocosm.Bolts(FlareBolts.client, 7, 1).label
-      (Unset, words, t"$label the configuration defines several profiles ($names); name one")
+      (Unset, words, t"the configuration defines several profiles ($names), so one must be named")
+
+// A command which could not tell which profile was meant, as a misuse of it: the command's
+// synopsis, and why it was not enough.
+private def unselected(synopsis: Text, reason: Text)(using Stdio): Tool.UsageError.type =
+  Flare.misuse(t"$synopsis; $reason")
 
 // The client's command dispatch. The `@main` entry point and burdock's `externalize` wrapper live
 // alone in the `launcher` module (`src/launcher/flare_launcher.scala`), which depends on this
@@ -173,6 +205,10 @@ private def select(config: Workspace.Config, words: List[Text])
 // state files with: a top-level definition can carry no `uses` clause.
 object Client uses parasite.threads, surveillance.Watcher:
   def run(): Unit =
+    // A failure which escapes a command is reported by Pyrocosm's backstop, as `↯/f.14.11` on
+    // standard error, and ends the invocation with `Tool.Crashed`.
+    given Backstop = Flare.backstop
+
     // The completions executive supervises under the global `threads`, a capability it declares
     // it uses; `cli` takes a pure executive, so it is vouched pure here, as the invocation's
     // capabilities are in `ambient`.
@@ -198,18 +234,30 @@ private def dispatch()
     case Workspace.Outcome.Loaded(config) => flare.Dashboard.register(config)
     case _                                => ()
 
+  // Each arm refuses the options its command does not take before anything else, and the
+  // configuration is asked for only by a command which has been understood: outside a project,
+  // a misspelt subcommand or option is a usage error, and not a missing configuration.
   arguments match
     case ui.Options() :: rest =>
-      ambient(printed(options(workspace, words(rest))))
+      val unknown: List[Text] = stray(rest, Nil)
+
+      if unknown.nil then ambient(options(workspace, named(rest)))
+      else ambient(Flare.misuse(ui.synopsis.options, unknown))
 
     case ui.Rules() :: rest =>
-      ambient(printed(rules(workspace, words(rest))))
+      val unknown: List[Text] = stray(rest, Nil)
+
+      if unknown.nil then ambient(rules(workspace, named(rest)))
+      else ambient(Flare.misuse(ui.synopsis.rules, unknown))
 
     case ui.Metrics() :: rest =>
       val force  = ui.Force().present
       val dryRun = ui.DryRun().present
       val show   = ui.Show().value
-      ambient(printed(metrics(workspace, words(rest), force, dryRun, show)))
+      val unknown: List[Text] = stray(rest, List(ui.Force, ui.DryRun, ui.Show))
+
+      if unknown.nil then ambient(metrics(workspace, named(rest), force, dryRun, show))
+      else ambient(Flare.misuse(ui.synopsis.metrics, unknown))
 
     case ui.Assess() :: rest =>
       val force  = ui.Force().present
@@ -218,66 +266,70 @@ private def dispatch()
       val limit  = ui.Limit().value
       val report = ui.Report().present
 
-      ambient:
-        printed(assess(workspace, directory, words(rest), force, dryRun, show, limit, report))
+      val unknown: List[Text] =
+        stray(rest, List(ui.Force, ui.DryRun, ui.Show, ui.Limit, ui.Report))
+
+      if !unknown.nil then ambient(Flare.misuse(ui.synopsis.assess, unknown)) else
+        ambient(assess(workspace, directory, named(rest), force, dryRun, show, limit, report))
 
     case ui.Check() :: rest =>
       val terse = ui.Terse().present
-      ambient(printed(check(workspace, directory, words(rest), terse)))
+      val unknown: List[Text] = stray(rest, List(ui.Terse))
 
-    // `flare`, `flare <profile>`, `flare <path>…` and `flare --terse`: a check.
+      if unknown.nil then ambient(check(workspace, directory, named(rest), terse))
+      else ambient(Flare.misuse(ui.synopsis.check, unknown))
+
+    // `flare`, `flare <profile>`, `flare <path>…` and `flare --terse`: a check. A leading option
+    // is the check's, and a first word which is neither a profile nor a path is a subcommand
+    // flare does not have.
     case rest =>
       val terse = ui.Terse().present
-      ambient(printed(check(workspace, directory, words(rest), terse)))
+      val unknown: List[Text] = stray(rest, List(ui.Terse))
+      val words: List[Text] = named(rest)
 
-// A command's body, printing through streams which are plain where the output is not a
-// terminal: a report piped or redirected is its text alone, with no escape sequences.
-private inline def printed[result](inline body: Stdio ?=> result)
-  ( using stdio: Stdio, resident: Resident )
-:   result =
-
-  body(using Medium.stdio(stdio))
+      if !unknown.nil then ambient(Flare.misuse(ui.synopsis.check, unknown))
+      else if unplaced(workspace, directory, words) then ambient(Flare.usage(ui.own))
+      else ambient(check(workspace, directory, words, terse))
 
 // The configuration, or the status to exit with when there is none to use.
 private def loaded(workspace: Workspace.Outcome)(using Stdio)
-:   Workspace.Config | NoConfig.type | ConfigError.type =
+:   Workspace.Config | Tool.Missing.type | Tool.Misconfigured.type =
 
   workspace match
     case Workspace.Outcome.Loaded(config) => config
 
     case Workspace.Outcome.Missing =>
       failure(1, 1)(t"no .pyrocosm/flare/config.tel was found here or above")
-      NoConfig
+      Tool.Missing
 
     // Each error is labelled with its own code.
     case Workspace.Outcome.Invalid(file, errors) =>
-      Out.println(t"flare: $file could not be used:")
-      errors.each: (error: Text) => Out.println(t"  $error")
-      ConfigError
+      Err.println(t"flare: $file could not be used:")
+      errors.each: (error: Text) => Err.println(t"  $error")
+      Tool.Misconfigured
 
 private def check
   ( workspace: Workspace.Outcome, directory: Text, words: List[Text], terse: Boolean )
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Violations.type | Tool.UsageError.type | NoConfig.type | ConfigError.type |
+:   Exit | Tool.Failed.type | Tool.UsageError.type | Tool.Missing.type | Tool.Misconfigured.type |
   ParseFailure.type =
 
   loaded(workspace) match
-    case NoConfig    => NoConfig
-    case ConfigError => ConfigError
+    case Tool.Missing       => Tool.Missing
+    case Tool.Misconfigured => Tool.Misconfigured
 
     case config: Workspace.Config => select(config, words) match
-      case (_, _, message: Text) =>
-        Out.println(t"flare: $message")
-        Tool.UsageError
+      case (_, _, reason: Text) =>
+        unselected(ui.synopsis.check, reason)
 
       case (profile: Workspace.Profile, paths, _) =>
         val plugin = config.pluginConfig(profile)
         val pluginConfig = plugin.config
 
         if !plugin.errors.nil then
-          Out.println(t"flare: profile `${profile.name}` could not be used:")
-          plugin.errors.each: (error: Text) => Out.println(t"  $error")
-          ConfigError
+          Err.println(t"flare: profile `${profile.name}` could not be used:")
+          plugin.errors.each: (error: Text) => Err.println(t"  $error")
+          Tool.Misconfigured
         else
           val restrict: List[Text] = paths.map: (path: Text) => Sources.resolve(directory, path)
           val files = safely(Sources.expand(config.root, profile, restrict)).or(Nil)
@@ -300,42 +352,41 @@ private def check
 
               . protect(board.show()(work()))
 
-          if board.aborted then Out.println(t"flare: the check was abandoned")
+          if board.aborted then Err.println(t"flare: the check was abandoned")
 
           if plain then flare.terse(config.root, outcome.all)
           else Report.rich(config.root, outcome.all, outcome.texts, files.size, width)
 
           if !outcome.parseErrors.nil then ParseFailure
-          else if outcome.findings.exists(_.error) then Violations
+          else if outcome.findings.exists(_.error) then Tool.Failed
           else Exit.Ok
 
       case _ =>
         Tool.UsageError
 
 private def options(workspace: Workspace.Outcome, words: List[Text])(using Stdio)
-:   Exit | Tool.UsageError.type | NoConfig.type | ConfigError.type =
+:   Exit | Tool.UsageError.type | Tool.Missing.type | Tool.Misconfigured.type =
 
   loaded(workspace) match
-    case NoConfig    => NoConfig
-    case ConfigError => ConfigError
+    case Tool.Missing       => Tool.Missing
+    case Tool.Misconfigured => Tool.Misconfigured
 
     case config: Workspace.Config => select(config, words) match
       case (profile: Workspace.Profile, _, _) =>
         config.pluginOptions(profile).each: (option: Text) => Out.println(t"-P:flare:$option")
         Exit.Ok
 
-      case (_, _, message: Text) =>
-        Out.println(t"flare: $message")
-        Tool.UsageError
+      case (_, _, reason: Text) =>
+        unselected(ui.synopsis.options, reason)
 
       case _ => Tool.UsageError
 
 private def rules(workspace: Workspace.Outcome, words: List[Text])(using Stdio)
-:   Exit | Tool.UsageError.type | NoConfig.type | ConfigError.type =
+:   Exit | Tool.UsageError.type | Tool.Missing.type | Tool.Misconfigured.type =
 
   loaded(workspace) match
-    case NoConfig    => NoConfig
-    case ConfigError => ConfigError
+    case Tool.Missing       => Tool.Missing
+    case Tool.Misconfigured => Tool.Misconfigured
 
     case config: Workspace.Config => select(config, words) match
       case (profile: Workspace.Profile, _, _) =>
@@ -364,9 +415,8 @@ private def rules(workspace: Workspace.Outcome, words: List[Text])(using Stdio)
 
         Exit.Ok
 
-      case (_, _, message: Text) =>
-        Out.println(t"flare: $message")
-        Tool.UsageError
+      case (_, _, reason: Text) =>
+        unselected(ui.synopsis.rules, reason)
 
       case _ => Tool.UsageError
 
@@ -374,17 +424,16 @@ private def metrics
   ( workspace: Workspace.Outcome, words: List[Text], force: Boolean, dryRun: Boolean,
     show: Optional[Text] )
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | Tool.UsageError.type | NoConfig.type | ConfigError.type | ParseFailure.type |
+:   Exit | Tool.UsageError.type | Tool.Missing.type | Tool.Misconfigured.type | ParseFailure.type |
   NoRepository.type | NotesFailed.type =
 
   loaded(workspace) match
-    case NoConfig    => NoConfig
-    case ConfigError => ConfigError
+    case Tool.Missing       => Tool.Missing
+    case Tool.Misconfigured => Tool.Misconfigured
 
     case config: Workspace.Config => select(config, words) match
-      case (_, _, message: Text) =>
-        Out.println(t"flare: $message")
-        Tool.UsageError
+      case (_, _, reason: Text) =>
+        unselected(ui.synopsis.metrics, reason)
 
       case (profile: Workspace.Profile, _, _) =>
         val namespace = profile.notes.or(t"flare")
@@ -433,15 +482,15 @@ private def measure
   ( config: Workspace.Config, profile: Workspace.Profile, repository: Repository, namespace: Text,
     force: Boolean, dryRun: Boolean )
   ( using Stdio, Console, Environment, WorkingDirectory, Monitor, Resident )
-:   Exit | ConfigError.type | ParseFailure.type | NotesFailed.type =
+:   Exit | Tool.Misconfigured.type | ParseFailure.type | NotesFailed.type =
 
   val plugin = config.pluginConfig(profile, census = true)
   val pluginConfig = plugin.config
 
   if !plugin.errors.nil then
-    Out.println(t"flare: profile `${profile.name}` could not be used:")
-    plugin.errors.each: (error: Text) => Out.println(t"  $error")
-    ConfigError
+    Err.println(t"flare: profile `${profile.name}` could not be used:")
+    plugin.errors.each: (error: Text) => Err.println(t"  $error")
+    Tool.Misconfigured
   else
     val files = safely(Sources.expand(config.root, profile, Nil)).or(Nil)
     val features = profile.languages.map(_.s).stdlib
@@ -493,7 +542,7 @@ private def measure
 
     if result.diagnostics.exists(_.error) then
       result.diagnostics.filter(_.error).each: (d: flare.Frontend.Diagnostic) =>
-        Out.println(t"${d.path}:${d.line}:${d.column}: error: ${d.bolt.label} ${d.message}")
+        Err.println(t"${d.path}:${d.line}:${d.column}: error: ${d.bolt.label} ${d.message}")
 
       failure(8)(t"a source did not parse, so nothing was recorded")
       ParseFailure
@@ -529,7 +578,7 @@ private def measure
                 else repository.appendNote(namespace, commit, Census.pointer(measurement))
 
               case _ =>
-                Out.println
+                Err.println
                   ( t"flare: the repository has no HEAD commit, so no pointer note was written" )
 
                 Unset
@@ -544,17 +593,17 @@ private def measure
 
               (treeOutcome, pointerOutcome) match
                 case (Unset, Unset) =>
-                  Out.println
+                  Err.println
                     ( t"flare: already recorded under $where (tree $tree$commit); use --force " +
                       t"to replace the census" )
 
                 case (Unset, _) =>
-                  Out.println
+                  Err.println
                     ( t"flare: census for tree $tree already recorded under $where; added the " +
                       t"pointer from commit ${head.or(t"")}" )
 
                 case _ =>
-                  Out.println(t"flare: recorded under $where (tree $tree$commit)")
+                  Err.println(t"flare: recorded under $where (tree $tree$commit)")
 
               Exit.Ok
 
@@ -568,22 +617,21 @@ private def assess
   ( workspace: Workspace.Outcome, directory: Text, words: List[Text], force: Boolean,
     dryRun: Boolean, show: Optional[Text], limit: Optional[Text], report: Boolean )
   ( using Stdio, Console, Environment, WorkingDirectory )
-:   Exit | Tool.UsageError.type | NoConfig.type | ConfigError.type | ParseFailure.type |
+:   Exit | Tool.UsageError.type | Tool.Missing.type | Tool.Misconfigured.type | ParseFailure.type |
   NoRepository.type | NotesFailed.type | Tool.NoCredential.type | ModelFailed.type |
   AssessIncomplete.type =
 
   loaded(workspace) match
-    case NoConfig    => NoConfig
-    case ConfigError => ConfigError
+    case Tool.Missing       => Tool.Missing
+    case Tool.Misconfigured => Tool.Misconfigured
 
     case config: Workspace.Config =>
       val named: List[Text] = words.filter: (w: Text) => config.assessment(w).present
       val others: List[Text] = words.filter: (w: Text) => config.assessment(w).absent
 
       select(config, others) match
-        case (_, _, message: Text) =>
-          Out.println(t"flare: $message")
-          Tool.UsageError
+        case (_, _, reason: Text) =>
+          unselected(ui.synopsis.assess, reason)
 
         case (profile: Workspace.Profile, _, _) =>
           val chosen: List[Text] = if named.nil then profile.assessed else named
@@ -595,11 +643,10 @@ private def assess
                   config.assessment(name).lay(Nil: List[Workspace.Assessment])(List(_))
 
           if rules.nil then
-            failure(7, 2)
-              ( t"profile `${profile.name}` assesses nothing; name a rule, or add " +
-                t"`assess <rule>` to the profile" )
-
-            Tool.UsageError
+            unselected
+              ( ui.synopsis.assess,
+                t"profile `${profile.name}` assesses nothing, so a rule must be named, or " +
+                  t"`assess <rule>` added to the profile" )
           else
             Repository.locate(config.root) match
               case repository: Repository =>
@@ -656,7 +703,7 @@ private def showAssessment(repository: Repository, rule: Workspace.Assessment, t
 
 // What assessing one rule can end with.
 private type Assessed =
-  Exit | ConfigError.type | ParseFailure.type | NotesFailed.type | Tool.NoCredential.type |
+  Exit | Tool.Misconfigured.type | ParseFailure.type | NotesFailed.type | Tool.NoCredential.type |
     ModelFailed.type | AssessIncomplete.type
 
 private def assessOne
@@ -687,12 +734,12 @@ private def assessOne
                 Assessing.run
                   ( config, profile, rule, model, rubric, repository, files, oracle,
                     limit.let { (n: Text) => safely(n.as[Int]) }, force, dryRun,
-                    (message: Text) => Out.println(t"flare: $message") )
+                    (message: Text) => Err.println(t"flare: $message") )
 
               if !outcome.parseErrors.nil then
                 outcome.parseErrors.each: (d: flare.Frontend.Diagnostic) =>
                   val label = d.bolt.label
-                  Out.println(t"${d.path}:${d.line}:${d.column}: error: $label ${d.message}")
+                  Err.println(t"${d.path}:${d.line}:${d.column}: error: $label ${d.message}")
 
                 failure(8)(t"a source did not parse, so nothing was recorded")
                 ParseFailure
@@ -728,8 +775,8 @@ private def assessOne
         case _ =>
           failure(11, 2)(t"the rubric `${rule.rubric}` for rule `${rule.name}` could not be read")
 
-          ConfigError
+          Tool.Misconfigured
 
     case _ =>
       failure(11, 1)(t"rule `${rule.name}` names model `${rule.model}`, which is not defined")
-      ConfigError
+      Tool.Misconfigured

@@ -108,6 +108,27 @@ no rule needs the type checker. Names are matched on their simple (last) segment
 A rule may also carry a `message` (shown in place of the default) and a `severity` (`warn`,
 the default, or `error`). A profile's `enforce` may override the severity.
 
+### Your own models
+
+`flare assess` has a model judge a profile's definitions against a rule, and a `model` block
+says which model that is, and under which credential. Which model you use, and whose account
+pays for it, is as much yours as the project's, so a `model` block may also be written in your
+own configuration, `$XDG_CONFIG_HOME/flare/config.tel` (`~/.config/flare/config.tel` unless
+that is set):
+
+```
+tel 1.0
+
+model haiku
+  model      claude-haiku-4-5
+  credential anthropic            # a name in Pyrocosm's credential cascade
+  mode       batches              # or `realtime`
+```
+
+A rule of any project may then say `model haiku`. The project's file wins: a model it defines
+is used, and yours of the same name is not read. Nothing but `model` blocks is read from your
+file; `flare about` shows where it is, and whether it is there.
+
 ## Running
 
 | Command | What it does |
@@ -130,8 +151,37 @@ board closes. `metrics` shows the same board for parsing and counting, listing e
 counts as they arrive. With `--terse`, or under GitHub Actions or a coding agent, it prints one
 `path:line:column: level: [code] message` line per finding instead, with no board. Where the
 output or the input is not a terminal there is no board either; and where the output is piped,
-or redirected to a file, whatever is printed is plain text, with no escape sequences. It exits
-non-zero when any error-severity rule fired (status 1) or a source failed to parse (status 5).
+or redirected to a file, whatever is printed is plain text, with no escape sequences. What a
+command was asked for (the findings, a census, a ranking, the options) is printed on standard
+output; what it says besides (a failure and its code, a configuration it cannot use, the
+progress of an assessment, where a census was recorded) is printed on standard error. It exits
+non-zero when any error-severity rule fired (status 1) or a source failed to parse (status 32).
+
+A command line flare does not understand is refused before the configuration is looked for, so
+`flare help`, `flare --help` and `flare <subcommand> --help` work anywhere, and a mistake is
+reported as one wherever it is made: an option a command does not take, a first word which is
+neither a subcommand, a profile nor a path, a command which names no profile where the
+configuration has several, or `flare assess` with no rule to run. Each is `↯/f.14.1` on standard
+error, with how the command is written, and status 2.
+
+### Exit statuses
+
+The statuses every Pyrocosm tool shares mean in flare what they mean in the others; flare's own
+are numbered from 32.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | the command succeeded, and no error-severity rule fired |
+| 1 | one or more error-severity violations were reported |
+| 2 | the command line was not understood |
+| 3 | no `.pyrocosm/flare/config.tel` was found |
+| 16 | no credential of the name a model asks for is configured |
+| 17 | the configuration could not be used |
+| 32 | a source file could not be parsed |
+| 33 | the project is not in a git repository |
+| 34 | the git notes could not be written or read |
+| 35 | the model could not be consulted |
+| 36 | some candidates were not judged |
 
 The compiler is invoked on the profile's sources and stopped after the last phase any enabled
 rule needs — the parser, for every rule so far — so a check costs a parse and needs no

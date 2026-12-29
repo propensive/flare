@@ -268,6 +268,10 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
     progress(target, pyrocosm.Status.Indeterminate(), Phrases.starting())
 
     try
+      // The daemon's own environment says where the user's configuration is: a check asked for
+      // from a browser has no invocation whose environment it could be.
+      import environments.javaBaseEnvironment
+
       Workspace.load(target.root) match
         case Workspace.Outcome.Loaded(config) =>
           Dashboard.register(config)

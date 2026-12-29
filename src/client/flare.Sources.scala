@@ -69,3 +69,7 @@ object Sources:
   def resolve(directory: Text, argument: Text): Text =
     val absolute = if argument.starts(t"/") then argument else t"$directory/$argument"
     safely(absolute.as[Path on Linux]).let(_.encode).or(absolute)
+
+  // Whether there is anything at an absolute path, which is what tells a path on a command
+  // line from a word which is not one.
+  def existent(path: Text): Boolean = safely(path.as[Path on Linux].existent()).or(false)

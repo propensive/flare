@@ -345,8 +345,9 @@ object flare extends Project:
   // .pyrocosm/fume/config.tel) discovers it. `flare.runTests` is the plain-`java` fallback the
   // shared CI workflow uses, driving `Tests.invoke` in-process. The suite drives the plugin's
   // parser directly, so it needs the compiler at runtime too. A `PlainComponent`, like the
-  // plugin it tests: the suite is written against the standard library, as the plugin is.
-  object test extends PlainComponent(plugin):
+  // plugin it tests: the suite is written against the standard library, as the plugin is. It
+  // depends on `client` too, for what the suite checks of the command: its exit statuses.
+  object test extends PlainComponent(plugin, client):
     def mvnDeps = Task:
       settings.testDeps(deps.soundness()) :+ mvn"org.scala-lang:scala3-compiler_3:${settings.scalaVersion}"
         :+ mvn"dev.propensive:pyrocosm-harness:${deps.pyrocosm()}"
