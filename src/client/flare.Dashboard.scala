@@ -38,9 +38,9 @@ import java.util.concurrent as juc
 // classpath through anthology.
 import soundness.{Report as _, *}
 import dysasymptotics.linearSize
-import pyrocosm.{Action, Activity, Audience, Block, Control, Event, Hints, Inline, Interface}
-import pyrocosm.{Live, Panel}
-import pyrocosm.{Timing, Tone, Tool, WebService, hints}
+import pyrocosm.{Action, Actions, Activity, Audience, Block, Control, Event, Hints, Inline}
+import pyrocosm.{Interface, Live, Panel}
+import pyrocosm.{Timing, Tone, Tongue, Tool, WebService, hints}
 
 // The dashboard as the web front-end `Tool` serves from the daemon: launched once, for as long
 // as the daemon lives, when a config says `serve`, and stopped by `flare quit`. It is served
@@ -57,10 +57,11 @@ object Dashboard:
   // nothing runs on the front-end's threads. A check is long, and is run on neither: each is a
   // task of its own under the serving's monitor (`starting`), so that the ticker goes on
   // drawing the dashboard while it runs. Each session's dashboard is built for whoever it is
-  // for, and says Flare's words in the first of their languages it has them in.
+  // for, and says Flare's words in the language Pyrocosm's own are said in to them: the first
+  // of their languages it has, a region's as its language's, and English where it has none.
   val web: Tool.Web =
     WebService.prepared(setup = starting): (start: Start, audience: Audience) =>
-      val dashboard = Dashboard(locale(audience), start)
+      val dashboard = Dashboard(audience.locale(), start)
       WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
 
   // How a dashboard starts work which is too long for its ticker.
@@ -75,11 +76,6 @@ object Dashboard:
       val task: () -> Unit = scala.caps.unsafe.unsafeAssumePure(work)
       async(task())
       ()
-
-  // The locale Flare's words are said in to a reader: the first of their languages Flare has
-  // words for, a region's as its language's, and English where it has none of them.
-  def locale(audience: Audience): Locale[Phrases.Spoken] =
-    Phrases.locale(pyrocosm.Tongue.choose(audience.languages, Phrases.spoken))
 
   // The projects the daemon has seen, by root: every invocation registers the configuration it
   // loads, so the dashboard offers each project's profiles whichever shell flare was run from,
@@ -111,13 +107,13 @@ object Dashboard:
 // `start` begins a check; by default it is run where it is asked for, which is right only for
 // a dashboard nothing ticks.
 final class Dashboard
-  ( locale: Locale[Phrases.Spoken] = Phrases.english,
-    start:  Dashboard.Start        = (work: () => Unit) => work() ):
+  ( locale: Locale[Tongue.Chrome] = Tongue.english,
+    start:  Dashboard.Start       = (work: () => Unit) => work() ):
 
-  private given Locale[Phrases.Spoken] = locale
+  private given Locale[Tongue.Chrome] = locale
 
   // A profile in a project, as the navigation offers it.
-  private case class Target(root: Text, profile: Text)
+  private case class Target(root: Text, profile: Text) derives Discernible
 
   private case class Checked
     ( config:   Workspace.Config,
@@ -125,8 +121,12 @@ final class Dashboard
       outcome:  Checking.Outcome,
       finished: Long )
 
-  private val profileActions: juc.ConcurrentHashMap[Target, Action] = juc.ConcurrentHashMap()
-  private val ruleActions: juc.ConcurrentHashMap[Text, Action] = juc.ConcurrentHashMap()
+  // The action of each profile the navigation offers, and of each rule it lists: the same
+  // for as long as the dashboard lives, and found again by the action when it is pressed.
+  private val profileActions: Actions.Keyed[Target] =
+    Actions.Keyed: (target: Target) => t"${target.root}:${target.profile}"
+
+  private val ruleActions: Actions.Keyed[Text] = Actions.Keyed(identity(_))
   private val checkAction: Action = Action(t"check")
 
   @scala.caps.unsafe.untrackedCaptures
@@ -154,12 +154,6 @@ final class Dashboard
   @scala.caps.unsafe.untrackedCaptures
   @volatile
   private var census: Optional[(Target, Long, List[Census.Record])] = Unset
-
-  @scala.caps.unsafe.untrackedCaptures
-  private var lastNavigation: Sequence[Block] = Sequence()
-
-  @scala.caps.unsafe.untrackedCaptures
-  private var lastSummary: Sequence[Block] = Sequence()
 
   val navigation: Live[Sequence[Block]] = Live(Sequence())
 
@@ -194,28 +188,12 @@ final class Dashboard
                 Panel.Priority.Important ) ),
         controls = List(Control.Button(Inline.text(Phrases.check()), checkAction, enabled)) )
 
-  private def profileAction(target: Target): Action =
-    profileActions.computeIfAbsent(target, _ => Action(t"${target.root}:${target.profile}")).nn
-
-  private def ruleAction(rule: Text): Action =
-    ruleActions.computeIfAbsent(rule, _ => Action(rule)).nn
-
-  private def keyOf[key](map: juc.ConcurrentHashMap[key, Action], action: Action): Optional[key] =
-    val entries = map.entrySet.nn.iterator.nn
-
-    def recur(): Optional[key] =
-      if !entries.hasNext then Unset else
-        val entry = entries.next.nn
-        if entry.getValue == action then entry.getKey.nn else recur()
-
-    recur()
-
   def handle(event: Event): Unit = event match
     case Event.Pressed(action) if action == checkAction =>
       if !running then requested = true
 
     case Event.Pressed(action) =>
-      keyOf(profileActions, action) match
+      profileActions.key(action) match
         case target: Target =>
           selected = target
           filter = Unset
@@ -223,7 +201,7 @@ final class Dashboard
           refresh()
 
         case _ =>
-          keyOf(ruleActions, action).let: (rule: Text) =>
+          ruleActions.key(action).let: (rule: Text) =>
             filter = if filter == rule then Unset else rule
             showFindings()
             refresh()
@@ -263,17 +241,8 @@ final class Dashboard
   // Rebuilds the navigation and the summary, assigning each only when it has changed, so a
   // quiet dashboard sends nothing.
   private def refresh(): Unit = synchronized:
-    val navigation0 = navigationBlocks()
-
-    if navigation0 != lastNavigation then
-      lastNavigation = navigation0
-      navigation() = navigation0
-
-    val summary0 = summaryBlocks()
-
-    if summary0 != lastSummary then
-      lastSummary = summary0
-      summary() = summary0
+    navigation.settle(navigationBlocks())
+    summary.settle(summaryBlocks())
 
   private def failure(message: Text): Sequence[Block] =
     Sequence(Block.Paragraph(List(Inline.Toned(Tone.Failure, Inline.text(message)))))
@@ -406,12 +375,8 @@ final class Dashboard
   private def when(millis: Long): Text = Timing.ago(Instant.of[Unix](millis), locale)
   private def dated(millis: Long): Text = when(millis)
 
-  private def marked(chosen: Boolean, label: Text): List[Inline] =
-    if chosen then List(Inline.Toned(Tone.Accent, List(Inline.Emphasis(Inline.text(label)))))
-    else Inline.text(label)
-
-  // Every project's profiles, the selected one marked, then the rules the latest check
-  // found, each with its count, the filtering one marked.
+  // Every project's profiles, the selected one drawn as the chosen one, then the rules the
+  // latest check found, each with its count, the filtering one drawn so too.
   private def navigationBlocks(): Sequence[Block] =
     val known: List[Workspace.Config] = Dashboard.known
 
@@ -424,8 +389,9 @@ final class Dashboard
         val items: List[Block.Item] =
           config.profiles.map: (profile: Workspace.Profile) =>
             val target = Target(config.root, profile.name)
-            val label = marked(selected == target, profile.name)
-            Block.Item(List(Block.Paragraph(label)), profileAction(target))
+            val label: List[Inline] = Inline.text(profile.name)
+            val chosen: Boolean = selected == target
+            Block.Item(List(Block.Paragraph(label)), profileActions(target), selected = chosen)
 
         List(Block.Heading(3, Inline.text(name)), Block.Listing(false, items))
 
@@ -442,9 +408,10 @@ final class Dashboard
           counts.map: (rule: Text, count: Int) =>
             val tally = Inline.Toned(Tone.Muted, List(Inline.Numeral(count.toDouble, 0)))
             val spaced: List[Inline] = List(Inline.Textual(t" "), tally)
-            val label: List[Inline] = marked(filter == rule, Report.named(rule)) + spaced
+            val label: List[Inline] = Inline.text(Report.named(rule)) + spaced
+            val chosen: Boolean = filter == rule
 
-            Block.Item(List(Block.Paragraph(label)), ruleAction(rule))
+            Block.Item(List(Block.Paragraph(label)), ruleActions(rule), selected = chosen)
 
         List(Block.Heading(3, Inline.text(Phrases.rules())), Block.Listing(false, items))
 

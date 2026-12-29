@@ -37,7 +37,7 @@ package flare
 import soundness.{Language as _, *}
 import dysasymptotics.linearSize
 import pyrocosm.Filing
-import pyrocosm.{Block, Inline, Language, Tone, modelLines}
+import pyrocosm.{Block, Inline, Language, Tone, Tongue, modelLines}
 
 // What a check found, rendered once: a paragraph and a highlighted excerpt per violation, then a
 // table of the rules that fired, in Pyrocosm's semantic model. How they are printed is
@@ -127,10 +127,10 @@ object Report:
   // Rule, count, severity: in English for a terminal, and in its reader's language on the
   // dashboard.
   def summary
-    ( findings: List[Finding], files: Int, locale: Locale[Phrases.Spoken] = Phrases.english )
+    ( findings: List[Finding], files: Int, locale: Locale[Tongue.Chrome] = Tongue.english )
   :   Block =
 
-    given Locale[Phrases.Spoken] = locale
+    given Locale[Tongue.Chrome] = locale
     val rules: List[Text] = findings.map(_.rule).distinct
 
     val rows: List[Block.Row] =
