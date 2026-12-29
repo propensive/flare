@@ -456,21 +456,23 @@ private def showCensus(repository: Repository, namespace: Text, profile: Text, t
 
   repository.resolve(target) match
     case hash: Text =>
-      // A commit's pointer note names the tree measured for this profile; a tree is its own key.
-      val tree: Optional[Text] =
-        if repository.objectType(hash) == t"commit"
-        then Census.treeFor(repository, namespace, profile, hash)
-        else hash
+      given Census.Measurement is pyrocosm.Recordable = Census.recordable(namespace)
 
-      tree.let(repository.storedNote(namespace, _)) match
-        case body: Text =>
-          Out.print(body)
+      // A commit has the tree measured for this profile bound to it; a tree is its own key.
+      val census: Optional[Census.Measurement] =
+        if repository.objectType(hash) == t"commit"
+        then Census.recorded(repository, namespace, profile, hash)
+        else repository.read[Census.Measurement](namespace, hash)
+
+      census match
+        case measurement: Census.Measurement =>
+          Out.print(Census.body(measurement))
           Exit.Ok
 
         case _ =>
           failure(10, 1)
             ( t"no census is recorded for `$target` (profile `$profile`) under " +
-              t"refs/notes/$namespace" )
+              Repository.ref(namespace) )
 
           NotesFailed
 
@@ -554,29 +556,24 @@ private def measure
             val measurement =
               Census.Measurement
                 ( profile.name, tree, head.or(t""), repository.dirty(),
-                  Census.moment(), files.size, totals,
+                  Census.moment(), Flare.version, files.size, totals,
                   perFile.filter(!_(1).nil) )
 
-            val existing = repository.note(namespace, tree)
+            given Census.Measurement is pyrocosm.Recordable = Census.recordable(namespace)
+            val existing = repository.read[Census.Measurement](namespace, tree)
 
             // The tree note is written once per distinct input tree: the same inputs give the
-            // same census, so a second run only adds a pointer from a new commit.
+            // same census, so a second run only binds the tree to a new commit.
             val treeOutcome: Optional[Boolean] =
-              if existing.present && !force then Unset
-              else repository.addNote(namespace, tree, Census.body(measurement), force)
+              if existing.present && !force then Unset else repository.write(tree, measurement)
 
             val pointerOutcome: Optional[Boolean] = head match
               case commit: Text =>
-                val already =
-                  repository.note(namespace, commit).lay(false): (pointer: Text) =>
-                    pointer.contains(t"tree $tree") && pointer.contains(t"profile ${profile.name}")
-
-                if already then Unset
-                else repository.appendNote(namespace, commit, Census.pointer(measurement))
+                if repository.bound(commit).has(tree) then Unset else repository.bind(commit, tree)
 
               case _ =>
                 Err.println
-                  ( t"flare: the repository has no HEAD commit, so no pointer note was written" )
+                  ( t"flare: the repository has no HEAD commit, so the census is bound to none" )
 
                 Unset
 
@@ -585,7 +582,7 @@ private def measure
               NotesFailed
             else
               flare.Dashboard.measured()
-              val where = t"refs/notes/$namespace"
+              val where = Repository.ref(namespace)
               val commit = head.lay(t""): (c: Text) => t", commit $c"
 
               (treeOutcome, pointerOutcome) match
@@ -596,8 +593,8 @@ private def measure
 
                 case (Unset, _) =>
                   Err.println
-                    ( t"flare: census for tree $tree already recorded under $where; added the " +
-                      t"pointer from commit ${head.or(t"")}" )
+                    ( t"flare: census for tree $tree already recorded under $where; bound it " +
+                      t"to commit ${head.or(t"")}" )
 
                 case _ =>
                   Err.println(t"flare: recorded under $where (tree $tree$commit)")
@@ -674,12 +671,12 @@ private def showAssessment(repository: Repository, rule: Workspace.Assessment, t
 
   repository.resolve(target) match
     case hash: Text =>
-      val tree: Optional[Text] =
+      val recorded: Optional[Verdicts.Assessment] =
         if repository.objectType(hash) == t"commit"
-        then Recording.treeFor(repository, rule.name, hash)
-        else hash
+        then Recording.recorded(repository, rule.name, hash)
+        else Recording.assessment(repository, rule.name, hash)
 
-      tree.let(Recording.assessment(repository, rule.name, _)) match
+      recorded match
         case assessment: Verdicts.Assessment =>
           Out.println(Assessing.heading(assessment))
           assessment.ranked.each: (r: Verdicts.Ranked) => Out.println(Assessing.line(r))
@@ -690,7 +687,7 @@ private def showAssessment(repository: Repository, rule: Workspace.Assessment, t
 
           failure(10, 5)
             ( t"no assessment for rule `${rule.name}` is recorded for `$target` under " +
-              t"refs/notes/$namespace" )
+              Repository.ref(namespace) )
 
           NotesFailed
 

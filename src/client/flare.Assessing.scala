@@ -336,13 +336,9 @@ object Assessing:
       if dryRun || tree == t"" then Unset
       else
         val treeNote = Recording.record(repository, assessment)
-        val namespace = Recording.namespace(rule.name)
+        val bound = head == t"" || repository.bind(head, tree)
 
-        val pointer =
-          if head == t"" then true
-          else repository.appendNote(namespace, head, Recording.pointer(assessment))
-
-        recordedJudgements && treeNote && pointer
+        recordedJudgements && treeNote && bound
 
     Outcome
       ( assessment, scored, withDigests, judged.size, stored.size, unjudged,

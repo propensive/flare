@@ -2303,6 +2303,77 @@ object Tests extends Suite(m"Flare Tests"):
               ( "↯/f.23.2.4 model `sonnet` in user.tel: `eventually` is not a mode; expected " +
                 "`batches` or `realtime`" )
 
+    suite(m"The census as a note"):
+      import anticipation.Text
+
+      // A census as every Flare has written one: the form which must still be read.
+      val written: String =
+        """|tel 1.0
+           |
+           |profile default
+           |tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+           |commit 1f3c5e7a9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a
+           |measured 2026-01-02T03:04:05Z
+           |flare 0.19.0
+           |files 2
+           |dirty
+           |
+           |total casts 3
+           |total nulls 1
+           |
+           |file src/core/one two.scala
+           |  casts 2
+           |  nulls 1
+           |file src/core/three.scala
+           |  casts 1
+           |""".stripMargin
+
+      test(m"A census which was recorded is read and written back as it was"):
+        Census.parse(Text(written)) match
+          case measurement: Census.Measurement => Census.body(measurement).toString
+          case _                               => ""
+
+      . assert(_ == written)
+
+      test(m"A census which was recorded keeps the version of the Flare which measured it"):
+        Census.parse(Text(written)) match
+          case measurement: Census.Measurement =>
+            (measurement.flare.toString, measurement.files, measurement.dirty)
+
+          case _ =>
+            ("", 0, false)
+
+      . assert(_ == ("0.19.0", 2, true))
+
+      test(m"A file's counts are its own, under a path which has a space"):
+        Census.parse(Text(written)) match
+          case measurement: Census.Measurement =>
+            measurement.perFile.stdlib.map: (file, counts) =>
+              val own = counts.stdlib.map { (indicator, count) => (indicator.toString, count) }
+              (file.toString, own)
+
+          case _ =>
+            Nil
+
+      . assert: files =>
+          files ==
+            List
+              ( ("src/core/one two.scala", List(("casts", 2), ("nulls", 1))),
+                ("src/core/three.scala", List(("casts", 1))) )
+
+      test(m"A note which names no profile is not a census"):
+        Census.parse(Text("assessment\n  rule plumbing\n")) match
+          case measurement: Census.Measurement => true
+          case _                               => false
+
+      . assert(_ == false)
+
+      test(m"The census is a kind of Pyrocosm's notes, named for its namespace"):
+        List("flare", "house", "flare-assess/plumbing").map: namespace =>
+          Census.recordable(Text(namespace)).kind.toString
+
+      . assert(_ == List("flare-census", "house", "flare-assess-plumbing"))
+
     suite(m"Digests"):
       import anticipation.Text
 

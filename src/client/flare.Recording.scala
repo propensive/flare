@@ -35,32 +35,45 @@ package flare
 import soundness.*
 
 import codepages.utf8Codepage
+import pyrocosm.Recordable
 
-// Where `flare assess` keeps its records (see `Verdicts` for what they are): a judgement note on
-// each definition's blob, an assessment note on the input tree, and a text-TEL pointer on the
-// commit, all under `refs/notes/flare-assess/<rule>`.
+// Where `flare assess` keeps its records (see `Verdicts` for what they are): a judgement on
+// each definition's blob and an assessment on the input tree, both `Recordable` kinds of
+// Pyrocosm's notes (one kind per rule: see `Repository.kind`), and the tree bound to the commit
+// in the index of fingerprints every Pyrocosm tool keeps there. An earlier Flare named the tree
+// in a pointer note of its own on the commit, which is still read where there is no binding.
 object Recording:
   def namespace(rule: Text): Text = t"flare-assess/$rule"
 
-  // The pointer note appended to the commit: one `assessment` per rule assessed.
-  def pointer(a: Verdicts.Assessment): Text =
-    val fixed: List[Text] =
-      List
-        ( t"assessment", t"  rule ${a.rule}", t"  tree ${a.tree}", t"  rubric ${a.rubric}",
-          t"  measured ${a.measured}" )
+  // The two records as kinds of note, whose bodies are BinTEL, as they have always been.
+  def judgements(rule: Text): Verdicts.Judgement is Recordable =
+    Recordable.of[Verdicts.Judgement](Repository.kind(namespace(rule)))
+      ( (judgement: Verdicts.Judgement) => Verdicts.encode(judgement),
+        (data: Data) => Verdicts.decodeJudgement(data) )
 
-    val lines: List[Text] = if a.dirty then fixed + List(t"  dirty") else fixed
-    lines.join(t"\n") + t"\n"
+  def assessments(rule: Text): Verdicts.Assessment is Recordable =
+    Recordable.of[Verdicts.Assessment](Repository.kind(namespace(rule)))
+      ( (assessment: Verdicts.Assessment) => Verdicts.encode(assessment),
+        (data: Data) => Verdicts.decodeAssessment(data) )
 
-  // The tree a commit's pointer note names for a rule; `Unset` when the commit carries none.
-  def treeFor(repository: Repository, rule: Text, commit: Text)(using WorkingDirectory)
-  :   Optional[Text] =
-
+  // The tree an earlier Flare's pointer note on a commit names for a rule; `Unset` when the
+  // commit carries none.
+  private def pointed(repository: Repository, rule: Text, commit: Text): Optional[Text] =
     repository.note(namespace(rule), commit).let: (pointer: Text) =>
       safely(pointer.read[Tel]).let: (tel: Tel) =>
         val entries: List[Tel] = tel.fields(t"assessment").to[List]
         val ours: List[Tel] = entries.filter(_.field(t"rule").let(_.primaryAtom) == rule)
         ours.head.let(_.field(t"tree")).let(_.primaryAtom)
+
+  // The assessment under a rule recorded for a commit: that of the newest tree bound to the
+  // commit which has one, or of the tree an earlier Flare's pointer names.
+  def recorded(repository: Repository, rule: Text, commit: Text): Optional[Verdicts.Assessment] =
+    def recur(trees: List[Text]): Optional[Verdicts.Assessment] = trees match
+      case tree :: more => assessment(repository, rule, tree).or(recur(more))
+      case _            => Unset
+
+    recur(repository.bound(commit)).or:
+      pointed(repository, rule, commit).let(assessment(repository, rule, _))
 
   // A stored judgement for a definition, if one exists and was made under the same rule,
   // rubric, criteria and model. A rubric and the criteria are each given by every digest a
@@ -72,32 +85,29 @@ object Recording:
       rubric:     List[Text],
       criteria:   List[Text],
       model:      Text )
-    ( using WorkingDirectory )
   :   Optional[Verdicts.Judgement] =
 
-    val stored: Optional[Verdicts.Judgement] =
-      repository.noteData(namespace(rule), digest).let(Verdicts.decodeJudgement(_))
+    given Verdicts.Judgement is Recordable = judgements(rule)
 
-    stored.let: (judgement: Verdicts.Judgement) =>
-      val same: Boolean =
-        rubric.has(judgement.rubric) && criteria.has(judgement.criteria) &&
-          judgement.model == model
+    repository.read[Verdicts.Judgement](namespace(rule), digest).let:
+      (judgement: Verdicts.Judgement) =>
+        val same: Boolean =
+          rubric.has(judgement.rubric) && criteria.has(judgement.criteria) &&
+            judgement.model == model
 
-      if same then judgement else Unset
+        if same then judgement else Unset
 
-  def record(repository: Repository, judgement: Verdicts.Judgement)(using WorkingDirectory)
-  :   Boolean =
+  def record(repository: Repository, judgement: Verdicts.Judgement): Boolean =
+    given Verdicts.Judgement is Recordable = judgements(judgement.rule)
+    repository.write(judgement.digest, judgement)
 
-    val data: Data = Verdicts.encode(judgement)
-    repository.addBinaryNote(namespace(judgement.rule), judgement.digest, data)
+  // An assessment recorded on a tree, where the note there is one of this rule's.
+  def assessment(repository: Repository, rule: Text, tree: Text): Optional[Verdicts.Assessment] =
+    given Verdicts.Assessment is Recordable = assessments(rule)
 
-  def assessment(repository: Repository, rule: Text, tree: Text)(using WorkingDirectory)
-  :   Optional[Verdicts.Assessment] =
+    repository.read[Verdicts.Assessment](namespace(rule), tree).let:
+      (assessment: Verdicts.Assessment) => if assessment.rule == rule then assessment else Unset
 
-    repository.noteData(namespace(rule), tree).let(Verdicts.decodeAssessment(_))
-
-  def record(repository: Repository, assessment: Verdicts.Assessment)(using WorkingDirectory)
-  :   Boolean =
-
-    val data: Data = Verdicts.encode(assessment)
-    repository.addBinaryNote(namespace(assessment.rule), assessment.tree, data)
+  def record(repository: Repository, assessment: Verdicts.Assessment): Boolean =
+    given Verdicts.Assessment is Recordable = assessments(assessment.rule)
+    repository.write(assessment.tree, assessment)
