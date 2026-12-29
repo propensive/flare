@@ -42,7 +42,8 @@ import interpreters.posixInterpreter
 import probates.cancelProbate
 import pyrocosm.Boards.show
 import pyrocosm.standardRendering.given
-import pyrocosm.{ambient, Block, Board, Inline, Invoker, Medium, Status as Gauge, Tool}
+import pyrocosm.{Block, Board, Inline, Invoker, Medium, Status as Gauge, Tool}
+import pyrocosm.{ambient, operands, words}
 import threads.platformThreads
 
 // The exit statuses flare can terminate with, declared as objects (a `Status` must be an
@@ -128,20 +129,11 @@ private def terse(root: Text, findings: List[Report.Finding])(using Stdio): Unit
 private def failure(error: Int, variant: Int = 0)(message: Text)(using Stdio): Unit =
   Out.println(t"flare: ${pyrocosm.Bolts(FlareBolts.client, error, variant).label} $message")
 
-// The words on the command line that are not flags or their operands.
-private def words(arguments: List[Argument]): List[Text] =
-  def recur(rest: List[Argument], acc: List[Text]): List[Text] = rest match
-    case head :: tail =>
-      val text = head()
-
-      if text == t"--show" || text == t"-s" || text == t"--limit" || text == t"-l"
-      then recur(tail match { case _ :: rest => rest; case _ => tail }, acc)
-      else if text.starts(t"-") then recur(tail, acc)
-      else recur(tail, acc + List(text))
-
-    case _ => acc
-
-  recur(arguments, Nil)
+// The words on the command line which are neither options nor the values of options, as
+// Pyrocosm's `operands` tells them apart: `--show` and `--limit` are the options which take a
+// value, so the word after one is not a profile, a rule or a path.
+private def named(arguments: List[Argument]): List[Text] =
+  arguments.operands(List(ui.Show, ui.Limit)).words
 
 // Which profile the words name, and which paths: the first word is a profile if the configuration
 // defines one of that name; otherwise every word is a path. With one profile it needs no naming;
@@ -203,16 +195,16 @@ private def dispatch()
 
   arguments match
     case ui.Options() :: rest =>
-      ambient(printed(options(workspace, words(rest))))
+      ambient(printed(options(workspace, named(rest))))
 
     case ui.Rules() :: rest =>
-      ambient(printed(rules(workspace, words(rest))))
+      ambient(printed(rules(workspace, named(rest))))
 
     case ui.Metrics() :: rest =>
       val force  = ui.Force().present
       val dryRun = ui.DryRun().present
       val show   = ui.Show().value
-      ambient(printed(metrics(workspace, words(rest), force, dryRun, show)))
+      ambient(printed(metrics(workspace, named(rest), force, dryRun, show)))
 
     case ui.Assess() :: rest =>
       val force  = ui.Force().present
@@ -222,16 +214,16 @@ private def dispatch()
       val report = ui.Report().present
 
       ambient:
-        printed(assess(workspace, directory, words(rest), force, dryRun, show, limit, report))
+        printed(assess(workspace, directory, named(rest), force, dryRun, show, limit, report))
 
     case ui.Check() :: rest =>
       val terse = ui.Terse().present
-      ambient(printed(check(workspace, directory, words(rest), terse)))
+      ambient(printed(check(workspace, directory, named(rest), terse)))
 
     // `flare`, `flare <profile>`, `flare <path>…` and `flare --terse`: a check.
     case rest =>
       val terse = ui.Terse().present
-      ambient(printed(check(workspace, directory, words(rest), terse)))
+      ambient(printed(check(workspace, directory, named(rest), terse)))
 
 // A command's body, printing through streams which are plain where the output is not a
 // terminal: a report piped or redirected is its text alone, with no escape sequences.
