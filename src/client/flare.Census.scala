@@ -54,6 +54,11 @@ import pyrocosm.{Fingerprint, Notes}
 // it expires. The note survives (it lives in the notes ref), so a stored census is read back
 // through the notes ref's own tree, never by asking git to resolve the input tree again.
 object Census:
+  // The moment of a measurement, as it is written in a note: ISO 8601, in UTC.
+  def moment(): Text =
+    import calendars.gregorianCalendar
+    (now() in tz"UTC").show
+
   case class Measurement
     ( profile:  Text,
       tree:     Text,

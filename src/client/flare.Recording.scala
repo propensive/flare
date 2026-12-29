@@ -63,13 +63,14 @@ object Recording:
         ours.head.let(_.field(t"tree")).let(_.primaryAtom)
 
   // A stored judgement for a definition, if one exists and was made under the same rule,
-  // rubric, criteria and model.
+  // rubric, criteria and model. A rubric and the criteria are each given by every digest a
+  // Flare has recorded them under, the current one first.
   def judgement
     ( repository: Repository,
       rule:       Text,
       digest:     Text,
-      rubric:     Text,
-      criteria:   Text,
+      rubric:     List[Text],
+      criteria:   List[Text],
       model:      Text )
     ( using WorkingDirectory )
   :   Optional[Verdicts.Judgement] =
@@ -79,7 +80,8 @@ object Recording:
 
     stored.let: (judgement: Verdicts.Judgement) =>
       val same: Boolean =
-        judgement.rubric == rubric && judgement.criteria == criteria && judgement.model == model
+        rubric.has(judgement.rubric) && criteria.has(judgement.criteria) &&
+          judgement.model == model
 
       if same then judgement else Unset
 

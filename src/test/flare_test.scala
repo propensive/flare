@@ -2303,6 +2303,15 @@ object Tests extends Suite(m"Flare Tests"):
               ( "↯/f.23.2.4 model `sonnet` in user.tel: `eventually` is not a mode; expected " +
                 "`batches` or `realtime`" )
 
+    suite(m"Digests"):
+      import anticipation.Text
+
+      test(m"A rubric's digest is Blake3, and the one an earlier Flare recorded is SHA-256"):
+        (Rubric.earlier(Text("abc")).toString, pyrocosm.Digests.of(Text("abc")).toString.length)
+
+      . assert:
+          _ == ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 64)
+
     suite(m"Linter"):
       test(m"The linter reports violations with severities and the census"):
         val parsed = parse("val x = y.asInstanceOf[Int] \n")

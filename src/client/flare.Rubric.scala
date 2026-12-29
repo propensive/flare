@@ -37,6 +37,7 @@ import soundness.*
 import alphabets.hexLowerCase
 import charsets.utf8Charset
 import providers.javaBaseProvider
+import pyrocosm.Digests
 import textSanitizers.skipSanitizer
 
 object Rubric:
@@ -49,7 +50,12 @@ object Rubric:
 
     file.let { (file: Path on Linux) => safely(file.read[Text]) }.let: (whole: Text) =>
       val text: Text = section(whole)
-      Rubric(path, text, text.digest[Sha2[256]].serialize[Hex])
+      Rubric(path, text, Digests.of(text), earlier(text))
+
+  // The digest an earlier Flare gave the same text, which the judgements it recorded carry: a
+  // judgement in the notes is read against either, so that no definition is put to a model
+  // again only because the digest's algorithm changed. Nothing new is recorded under it.
+  def earlier(text: Text): Text = text.digest[Sha2[256]].serialize[Hex]
 
   // The delimited section, or the whole text when it has no markers.
   def section(whole: Text): Text = whole.cut(begin) match
@@ -59,5 +65,7 @@ object Rubric:
 // The prose a model is shown: the file an assessment rule names, or the section of it between
 // `<!-- rubric:begin -->` and `<!-- rubric:end -->` when the markers are present, so a standard
 // can carry its rubric among prose for people. Its digest travels with every judgement, so a
-// rubric that has changed since is visible in the notes, and a changed rubric re-judges.
-case class Rubric(path: Text, text: Text, digest: Text)
+// rubric that has changed since is visible in the notes, and a changed rubric re-judges. The
+// digest is Blake3, as every tool's are; `earlier` is the one a Flare before that recorded.
+case class Rubric(path: Text, text: Text, digest: Text, earlier: Text):
+  def digests: List[Text] = List(digest, earlier)

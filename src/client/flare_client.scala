@@ -554,7 +554,7 @@ private def measure
             val measurement =
               Census.Measurement
                 ( profile.name, tree, head.or(t""), repository.dirty(),
-                  java.time.Instant.now().nn.toString.tt, files.size, totals,
+                  Census.moment(), files.size, totals,
                   perFile.filter(!_(1).nil) )
 
             val existing = repository.note(namespace, tree)

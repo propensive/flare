@@ -32,8 +32,6 @@
                                                                                                   */
 package flare
 
-import java.util.concurrent as juc
-
 // `Report` here is Flare's own: the umbrella import leaves out probably's, which reaches the
 // classpath through anthology.
 import soundness.{Report as _, *}
@@ -80,9 +78,9 @@ object Dashboard:
   // The projects the daemon has seen, by root: every invocation registers the configuration it
   // loads, so the dashboard offers each project's profiles whichever shell flare was run from,
   // and a configuration edited since is replaced by the next invocation, or by a check.
-  private val projects: juc.ConcurrentHashMap[Text, Workspace.Config] = juc.ConcurrentHashMap()
+  private val projects: Registry.Shared[Text, Workspace.Config] = Registry.Shared()
 
-  def register(config: Workspace.Config): Unit = projects.put(config.root, config)
+  def register(config: Workspace.Config): Unit = projects(_(config.root) = config)
 
   // Bumped whenever a census may have been recorded — by `flare metrics`, in any shell — so
   // that a dashboard showing that profile reads it again.
@@ -91,12 +89,8 @@ object Dashboard:
   def measured(): Unit = edition0.since(_ + 1L)
 
   def known: List[Workspace.Config] =
-    val iterator = projects.values.nn.iterator.nn
-
-    def recur(acc: List[Workspace.Config]): List[Workspace.Config] =
-      if iterator.hasNext then recur(acc + List(iterator.next.nn)) else acc
-
-    List.from(recur(Nil).stdlib.sortBy(_.root.s))
+    val registered: List[Workspace.Config] = projects(_.snapshot()).to[List].map(_(1))
+    List.from(registered.stdlib.sortBy(_.root.s))
 
 // The dashboard: every known project's profiles to choose from; the chosen profile's latest
 // check — its findings as they arrive, then filtered by rule — and its summary: the rules that
@@ -119,7 +113,7 @@ final class Dashboard
     ( config:   Workspace.Config,
       profile:  Workspace.Profile,
       outcome:  Checking.Outcome,
-      finished: Long )
+      finished: Instant over Unix )
 
   // The action of each profile the navigation offers, and of each rule it lists: the same
   // for as long as the dashboard lives, and found again by the action when it is pressed.
@@ -296,7 +290,7 @@ final class Dashboard
                     findings.append(Report.excerpt(config.root, finding, text))
 
                 val outcome = Checking.run(profile, plugin.config, files, sink)
-                checked = Checked(config, profile, outcome, java.lang.System.currentTimeMillis)
+                checked = Checked(config, profile, outcome, now())
                 showFindings()
 
             case _ =>
@@ -372,8 +366,8 @@ final class Dashboard
             Census.history(repository, profile.notes.or(t"flare"), profile.name, 200)
 
   // When something happened, as every tool says it (`Timing.ago`), in the reader's language.
-  private def when(millis: Long): Text = Timing.ago(Instant.of[Unix](millis), locale)
-  private def dated(millis: Long): Text = when(millis)
+  private def when(instant: Instant over Unix): Text = Timing.ago(instant, locale)
+  private def dated(millis: Long): Text = when(Instant.of[Unix](millis))
 
   // Every project's profiles, the selected one drawn as the chosen one, then the rules the
   // latest check found, each with its count, the filtering one drawn so too.
