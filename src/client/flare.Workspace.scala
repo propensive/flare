@@ -264,11 +264,15 @@ object Workspace:
   // A profile as the plugin sees it: its configuration, and what the options failed to say.
   case class Plugin(config: flare.Config, errors: List[Text])
 
+  // What is wrong with one file, each error labelled with its own code.
+  case class Fault(file: Text, errors: List[Text])
+
   // What loading the configuration found: no file at all, a file that could not be read or
-  // did not say what it must, or a configuration.
+  // did not say what it must, or a configuration. What is wrong is given file by file, the
+  // project's first: a model of the user's which is at fault is a fault of the user's file.
   enum Outcome:
     case Missing
-    case Invalid(file: Text, errors: List[Text])
+    case Invalid(faults: List[Fault])
     case Loaded(config: Config)
 
   // Two separately-scoped `safely` regions (the filesystem read, then the TEL parse), as flame's
@@ -293,7 +297,7 @@ object Workspace:
     project.file.lay(Outcome.Missing): file =>
       val label = pyrocosm.Bolts(FlareBolts.client, 1, 2).label
       val error = t"$label the file could not be read as TEL"
-      val unreadable = Outcome.Invalid(file.encode, List(error))
+      val unreadable = Outcome.Invalid(List(Fault(file.encode, List(error))))
 
       parse(file).lay(unreadable): tel =>
         read(file.encode, project.root.encode, tel, user, userFile)
@@ -319,20 +323,30 @@ object Workspace:
       userFile: Text          = t"the user's configuration" )
   :   Outcome =
 
-    var errors: List[Text] = Nil
+    // Each error with the file it is an error of.
+    var errors: List[(Text, Text)] = Nil
 
-    // A problem with the file, labelled as the `variant`th variant of `error` in `↯/f.23`: the
-    // errors are the file's own (1), a model's (2), an assessment rule's (3), a project rule's
-    // (4) and a profile's (5), each with a variant per message.
-    def fail(error: Int, variant: Int)(message: Text): Unit =
-      errors = errors + List(t"${pyrocosm.Bolts(FlareBolts.client, error, variant).label} $message")
+    // A problem with a file, the project's unless another is named, labelled as the
+    // `variant`th variant of `error` in `↯/f.23`: the errors are the file's own (1), a model's
+    // (2), an assessment rule's (3), a project rule's (4) and a profile's (5), each with a
+    // variant per message.
+    def fail(error: Int, variant: Int, source: Text = file)(message: Text): Unit =
+      val label: Text = pyrocosm.Bolts(FlareBolts.client, error, variant).label
+      errors = errors + List((source, t"$label $message"))
+
+    // A problem with a model, which is one of the file the model is in.
+    def wrong(variant: Int, source: Optional[Text])(message: Text): Unit =
+      fail(2, variant, source.or(file))(message)
 
     // A signed integer atom: `+2`, `-3`, `10`.
     def signed(text: Text): Optional[Int] =
       safely((if text.starts(t"+") then text.skip(1) else text).as[Int])
 
-    // A `model` block; `where` says which file it is in, if not the project's, in a message.
-    def model(node: Tel, where: Text): Model =
+    // A `model` block; `source` is the file it is in, if not the project's, which its faults
+    // are then faults of, and which a message names.
+    def model(node: Tel, source: Optional[Text]): Model =
+      val where: Text = source.lay(t"") { (source: Text) => t" in $source" }
+      def fail(error: Int, variant: Int)(message: Text): Unit = wrong(variant, source)(message)
       val name = node.primaryAtom
       if name == t"" then fail(2, 1)(t"a model$where has no name")
 
@@ -354,7 +368,7 @@ object Workspace:
         ( name, provider, model, atoms(node, t"credential").head.or(provider),
           int(node, t"batch").or(20), int(node, t"limit").or(4096), mode )
 
-    val own: List[Model] = tel.fields(t"model").to[List].map(model(_, t""))
+    val own: List[Model] = tel.fields(t"model").to[List].map(model(_, Unset))
 
     // The user's models, less those the project defines: the project's file wins, model by
     // model, and a model of the user's which it replaces is not read at all.
@@ -363,7 +377,7 @@ object Workspace:
     val unclaimed: List[Tel] = offered.filter: (node: Tel) =>
       !own.exists(_.name == node.primaryAtom)
 
-    val shared: List[Model] = unclaimed.map(model(_, t" in $userFile"))
+    val shared: List[Model] = unclaimed.map(model(_, userFile))
 
     val models: List[Model] = own + shared
 
@@ -553,7 +567,13 @@ object Workspace:
     if profiles.nil then fail(1, 3)(t"no profile is defined")
 
     if errors.nil then Outcome.Loaded(Config(file, root, rules, profiles, models, assessments))
-    else Outcome.Invalid(file, errors)
+    else
+      val files: List[Text] = List(file) + errors.map(_(0)).filter(_ != file).distinct
+
+      val faults: List[Fault] = files.map: (source: Text) =>
+        Fault(source, errors.filter(_(0) == source).map(_(1)))
+
+      Outcome.Invalid(faults.filter(!_.errors.nil))
 
   // Subcommand names, which a profile may not take: `flare <word>` must be unambiguous. They
   // are flare's own and those every Pyrocosm tool has, which are Pyrocosm's to list, so that

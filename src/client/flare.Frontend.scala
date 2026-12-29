@@ -65,7 +65,8 @@ object Frontend:
   // `~/.cache/burdock` plus the executable itself — a shebang-prefixed file with no `.jar` suffix
   // that the compiler refuses to read (a `ZipFile` still reads the appended archive past the
   // shebang), so it is symlinked to a `.jar` path and the symlink substituted. Outside the
-  // launcher, `java.class.path` is what there is.
+  // launcher, `java.class.path` is what there is. The separator the compiler's `-classpath`
+  // wants between them is the platform's, which Soundness does not give: the one Java call.
   lazy val classpath: String =
     Runtimes.compilable().join(java.io.File.pathSeparator.nn.tt).s
 
@@ -73,8 +74,8 @@ object Frontend:
   def run(files: List[Text], languages: List[Text], stopAfter: Text)(started: String => Unit)
   :   Result =
 
-    val collected: scala.collection.mutable.ListBuffer[Diagnostic] =
-      scala.collection.mutable.ListBuffer()
+    // What the compiler reported, the latest first.
+    val collected: Atomic.Ref[List[Diagnostic]] = Atomic[List[Diagnostic]](Nil)
 
     object reporter extends Reporter, UniqueMessagePositions, HideNonSensicalMessages:
       def doReport(diagnostic: CompilerDiagnostic)(using Contexts.Context): scala.Unit =
@@ -82,10 +83,13 @@ object Frontend:
         val error = diagnostic.level == interfaces.Diagnostic.ERROR
         val message = diagnostic.message.tt
 
-        if pos.exists then
-          collected += Diagnostic(pos.source.path.tt, pos.line + 1, pos.column + 1, message, error)
-        else
-          collected += Diagnostic(t"", 0, 0, message, error)
+        val reported: Diagnostic =
+          if pos.exists
+          then Diagnostic(pos.source.path.tt, pos.line + 1, pos.column + 1, message, error)
+          else Diagnostic(t"", 0, 0, message, error)
+
+        collected.since(reported :: _)
+        ()
 
     object driver extends Driver:
       def context: Contexts.Context =
@@ -93,20 +97,10 @@ object Frontend:
         // source files as a request to print usage and bail out. Even a parse needs the core
         // library on the classpath (the compiler's definitions are initialised from it), and
         // under the launcher that is not `java.class.path`, so it is named explicitly.
-        val args = java.util.ArrayList[String]()
-        args.add("-classpath")
-        args.add(classpath)
+        val features: List[Text] = languages.map { (feature: Text) => t"-language:$feature" }
+        val arguments: List[Text] = List(t"-classpath", classpath.tt) + features + List(t"")
 
-        languages.each: feature =>
-          args.add(s"-language:${feature.s}")
-          ()
-
-        args.add("")
-
-        val arguments =
-          args.toArray(new scala.Array[String | Null](0)).nn.asInstanceOf[scala.Array[String]]
-
-        setup(arguments, initCtx.fresh).map(_(1)).get
+        setup(arguments.map(_.s).stdlib.toArray, initCtx.fresh).map(_(1)).get
 
     val base: Contexts.FreshContext = driver.context.fresh
     base.setReporter(reporter)
@@ -139,4 +133,4 @@ object Frontend:
         run.units.map: unit =>
           Parsed(unit.source.path.tt, String(unit.source.content).tt, unit.untpdTree, unit.source)
 
-    Result(units, List.from(collected.toList))
+    Result(units, List.from(collected().stdlib.reverse))

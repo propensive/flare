@@ -32,15 +32,13 @@
                                                                                                   */
 package flare
 
-import java.util.concurrent as juc
-
 // `Report` here is Flare's own: the umbrella import leaves out probably's, which reaches the
 // classpath through anthology.
 import soundness.{Report as _, *}
 import dysasymptotics.linearSize
-import pyrocosm.{Action, Activity, Audience, Block, Control, Event, Hints, Inline, Interface}
-import pyrocosm.{Live, Panel}
-import pyrocosm.{Timing, Tone, Tool, WebService, hints}
+import pyrocosm.{Action, Actions, Activity, Audience, Block, Control, Event, Hints, Inline}
+import pyrocosm.{Interface, Job, Jobs, Live, Panel}
+import pyrocosm.{Timing, Tone, Tongue, Tool, WebService, hints}
 
 // The dashboard as the web front-end `Tool` serves from the daemon: launched once, for as long
 // as the daemon lives, when a config says `serve`, and stopped by `flare quit`. It is served
@@ -53,24 +51,36 @@ object Dashboard:
 
   // Served until `stop`, as every tool's web front-end is (`WebService`): the ticker drives the
   // dashboard a few times a second for as long as the front-end runs, which is what notices a
-  // project newly registered, runs a requested check, and reads a selected profile's census;
-  // nothing runs on the front-end's threads. Each session's dashboard is built for whoever it
-  // is for, and says Flare's words in the first of their languages it has them in.
-  val web: Tool.Web = WebService.attending(): (audience: Audience) =>
-    val dashboard = Dashboard(locale(audience))
-    WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
+  // project newly registered, starts a requested check, and reads a selected profile's census;
+  // nothing runs on the front-end's threads. A check is long, and is run on neither: each is a
+  // task of its own under the serving's monitor (`starting`), so that the ticker goes on
+  // drawing the dashboard while it runs. Each session's dashboard is built for whoever it is
+  // for, and says Flare's words in the language Pyrocosm's own are said in to them: the first
+  // of their languages it has, a region's as its language's, and English where it has none.
+  val web: Tool.Web =
+    WebService.prepared(setup = starting): (start: Start, audience: Audience) =>
+      val dashboard = Dashboard(audience.locale(), start)
+      WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
 
-  // The locale Flare's words are said in to a reader: the first of their languages Flare has
-  // words for, a region's as its language's, and English where it has none of them.
-  def locale(audience: Audience): Locale[Phrases.Spoken] =
-    Phrases.locale(pyrocosm.Tongue.choose(audience.languages, Phrases.spoken))
+  // How a dashboard starts work which is too long for its ticker.
+  type Start = (() => Unit) -> Unit
+
+  // Work begun as a task of the serving, which outlives the tick that asked for it and ends
+  // with the serving. It is made once for a serving and kept by its sessions, and the work
+  // is a dashboard's own, which lives as long as its session: both are vouched pure, as what
+  // a front-end keeps is.
+  private def starting(using Monitor, Probate): Start =
+    scala.caps.unsafe.unsafeAssumePure: (work: () => Unit) =>
+      val task: () -> Unit = scala.caps.unsafe.unsafeAssumePure(work)
+      async(task())
+      ()
 
   // The projects the daemon has seen, by root: every invocation registers the configuration it
   // loads, so the dashboard offers each project's profiles whichever shell flare was run from,
   // and a configuration edited since is replaced by the next invocation, or by a check.
-  private val projects: juc.ConcurrentHashMap[Text, Workspace.Config] = juc.ConcurrentHashMap()
+  private val projects: Registry.Shared[Text, Workspace.Config] = Registry.Shared()
 
-  def register(config: Workspace.Config): Unit = projects.put(config.root, config)
+  def register(config: Workspace.Config): Unit = projects(_(config.root) = config)
 
   // Bumped whenever a census may have been recorded — by `flare metrics`, in any shell — so
   // that a dashboard showing that profile reads it again.
@@ -79,32 +89,38 @@ object Dashboard:
   def measured(): Unit = edition0.since(_ + 1L)
 
   def known: List[Workspace.Config] =
-    val iterator = projects.values.nn.iterator.nn
-
-    def recur(acc: List[Workspace.Config]): List[Workspace.Config] =
-      if iterator.hasNext then recur(acc + List(iterator.next.nn)) else acc
-
-    List.from(recur(Nil).stdlib.sortBy(_.root.s))
+    val registered: List[Workspace.Config] = projects(_.snapshot()).to[List].map(_(1))
+    List.from(registered.stdlib.sortBy(_.root.s))
 
 // The dashboard: every known project's profiles to choose from; the chosen profile's latest
 // check — its findings as they arrive, then filtered by rule — and its summary: the rules that
 // fired, and the census `flare metrics` has recorded for it, commit by commit. Its own words are
 // said in its reader's language (`locale`); what a rule says of a source, a profile's and an
 // indicator's name, and why a configuration could not be used are as they were written.
-final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
-  private given Locale[Phrases.Spoken] = locale
+//
+// `start` begins a check; by default it is run where it is asked for, which is right only for
+// a dashboard nothing ticks.
+final class Dashboard
+  ( locale: Locale[Tongue.Chrome] = Tongue.english,
+    start:  Dashboard.Start       = (work: () => Unit) => work() ):
+
+  private given Locale[Tongue.Chrome] = locale
 
   // A profile in a project, as the navigation offers it.
-  private case class Target(root: Text, profile: Text)
+  private case class Target(root: Text, profile: Text) derives Discernible
 
   private case class Checked
     ( config:   Workspace.Config,
       profile:  Workspace.Profile,
       outcome:  Checking.Outcome,
-      finished: Long )
+      finished: Instant over Unix )
 
-  private val profileActions: juc.ConcurrentHashMap[Target, Action] = juc.ConcurrentHashMap()
-  private val ruleActions: juc.ConcurrentHashMap[Text, Action] = juc.ConcurrentHashMap()
+  // The action of each profile the navigation offers, and of each rule it lists: the same
+  // for as long as the dashboard lives, and found again by the action when it is pressed.
+  private val profileActions: Actions.Keyed[Target] =
+    Actions.Keyed: (target: Target) => t"${target.root}:${target.profile}"
+
+  private val ruleActions: Actions.Keyed[Text] = Actions.Keyed(identity(_))
   private val checkAction: Action = Action(t"check")
 
   @scala.caps.unsafe.untrackedCaptures
@@ -132,12 +148,6 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
   @scala.caps.unsafe.untrackedCaptures
   @volatile
   private var census: Optional[(Target, Long, List[Census.Record])] = Unset
-
-  @scala.caps.unsafe.untrackedCaptures
-  private var lastNavigation: Sequence[Block] = Sequence()
-
-  @scala.caps.unsafe.untrackedCaptures
-  private var lastSummary: Sequence[Block] = Sequence()
 
   val navigation: Live[Sequence[Block]] = Live(Sequence())
 
@@ -172,28 +182,12 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
                 Panel.Priority.Important ) ),
         controls = List(Control.Button(Inline.text(Phrases.check()), checkAction, enabled)) )
 
-  private def profileAction(target: Target): Action =
-    profileActions.computeIfAbsent(target, _ => Action(t"${target.root}:${target.profile}")).nn
-
-  private def ruleAction(rule: Text): Action =
-    ruleActions.computeIfAbsent(rule, _ => Action(rule)).nn
-
-  private def keyOf[key](map: juc.ConcurrentHashMap[key, Action], action: Action): Optional[key] =
-    val entries = map.entrySet.nn.iterator.nn
-
-    def recur(): Optional[key] =
-      if !entries.hasNext then Unset else
-        val entry = entries.next.nn
-        if entry.getValue == action then entry.getKey.nn else recur()
-
-    recur()
-
   def handle(event: Event): Unit = event match
     case Event.Pressed(action) if action == checkAction =>
       if !running then requested = true
 
     case Event.Pressed(action) =>
-      keyOf(profileActions, action) match
+      profileActions.key(action) match
         case target: Target =>
           selected = target
           filter = Unset
@@ -201,7 +195,7 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
           refresh()
 
         case _ =>
-          keyOf(ruleActions, action).let: (rule: Text) =>
+          ruleActions.key(action).let: (rule: Text) =>
             filter = if filter == rule then Unset else rule
             showFindings()
             refresh()
@@ -209,8 +203,9 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
     case _ =>
       ()
 
-  // The serving loop's beat: a selection where there is none yet, a requested check, the
-  // selection's census, and whatever the navigation and summary must now show.
+  // The serving loop's beat: a selection where there is none yet, a requested check begun,
+  // the selection's census, and whatever the navigation and summary must now show. The check
+  // is only begun here: it is `start`'s to run, so the beat goes on while it does.
   def tick(): Unit =
     if selected.absent then
       Dashboard.known.head.let: (config: Workspace.Config) =>
@@ -219,7 +214,12 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
 
     if requested && !running then
       requested = false
-      selected.let(check(_))
+
+      selected.let: (target: Target) =>
+        running = true
+
+        start: () =>
+          check(target)
 
     selected.let: (target: Target) =>
       val edition: Long = Dashboard.edition
@@ -235,37 +235,36 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
   // Rebuilds the navigation and the summary, assigning each only when it has changed, so a
   // quiet dashboard sends nothing.
   private def refresh(): Unit = synchronized:
-    val navigation0 = navigationBlocks()
-
-    if navigation0 != lastNavigation then
-      lastNavigation = navigation0
-      navigation() = navigation0
-
-    val summary0 = summaryBlocks()
-
-    if summary0 != lastSummary then
-      lastSummary = summary0
-      summary() = summary0
+    navigation.settle(navigationBlocks())
+    summary.settle(summaryBlocks())
 
   private def failure(message: Text): Sequence[Block] =
     Sequence(Block.Paragraph(List(Inline.Toned(Tone.Failure, Inline.text(message)))))
 
   // The check in flight, as the interface's one activity: its gauge, captioned by the stage.
-  private def progress(target: Target, gauge: pyrocosm.Status, caption: Text): Unit =
+  // The activity has the id of the check's job, so that what shows the daemon's jobs beside
+  // an interface's activities shows the check once; the job is told how far it has got too,
+  // for those who see it without this page.
+  private def progress(job: Job, target: Target, gauge: pyrocosm.Status, caption: Text): Unit =
     val label = Inline.text(Phrases.checkingProfile(target.profile)())
-    val activity = Activity(t"check", label, gauge, state = Inline.text(caption))
+    val activity = Activity(job.id, label, gauge, state = Inline.text(caption))
+    Jobs.shared.progress(job.id, gauge, Inline.text(caption))
     interface.activities() = Sequence(activity)
 
   // Checks the profile, the findings scrolling into the primary panel as they are found under
   // a gauge in the masthead, then shows the whole outcome at the head of the findings. The
   // configuration is reloaded for the check, so an edit since the project was registered is
-  // honoured.
+  // honoured. The check is a job of the daemon, as one a command runs is: it is seen wherever
+  // the daemon's jobs are, and stops at the next file when it is called off there.
   private def check(target: Target): Unit =
     running = true
     enabled() = false
     filter = Unset
     findings() = Sequence()
-    progress(target, pyrocosm.Status.Indeterminate(), Phrases.starting())
+    val called: Atomic[Boolean] = Atomic(false)
+    val job: Job = Checking.begin(target.profile, t"dashboard", called)
+    var ended: Job.Outcome = Job.Outcome.Failed
+    progress(job, target, pyrocosm.Status.Indeterminate(), Phrases.starting())
 
     try
       // The daemon's own environment says where the user's configuration is: a check asked for
@@ -288,18 +287,24 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
                 val files = safely(Sources.expand(config.root, profile, Nil)).or(Nil)
 
                 val sink: Checking.Sink = new Checking.Sink:
-                  def aborted: Boolean = false
+                  def aborted: Boolean = called()
 
                   // The stage is the checker's to name, in English, for a terminal; it has
                   // one, which is said here in the reader's language.
                   def gauge(status0: pyrocosm.Status, caption: Text): Unit =
-                    progress(target, status0, Phrases.checking())
+                    progress(job, target, status0, Phrases.checking())
 
                   def found(finding: Report.Finding, text: Text): Unit =
                     findings.append(Report.excerpt(config.root, finding, text))
 
                 val outcome = Checking.run(profile, plugin.config, files, sink)
-                checked = Checked(config, profile, outcome, java.lang.System.currentTimeMillis)
+
+                ended =
+                  if called() then Job.Outcome.Cancelled
+                  else if outcome.errors then Job.Outcome.Failed
+                  else Job.Outcome.Succeeded
+
+                checked = Checked(config, profile, outcome, now())
                 showFindings()
 
             case _ =>
@@ -309,15 +314,19 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
           val label = pyrocosm.Bolts(FlareBolts.client, 1, 1).label
           findings() = failure(t"$label No .pyrocosm/flare/config.tel was found at ${target.root}")
 
-        case Workspace.Outcome.Invalid(file, errors) =>
-          val heading = Inline.text(Phrases.unusableFile(file)())
-          findings() = Sequence(Block.Notice(Tone.Failure, heading, errors.map(Block.paragraph)))
+        case Workspace.Outcome.Invalid(faults) =>
+          val notices: List[Block] = faults.map: (fault: Workspace.Fault) =>
+            val heading = Inline.text(Phrases.unusableFile(fault.file)())
+            Block.Notice(Tone.Failure, heading, fault.errors.map(Block.paragraph))
+
+          findings() = notices.to[Sequence]
 
     catch case error: Exception =>
       val reason = Optional(error.getMessage).let(_.tt).or(error.getClass.getName.nn.tt)
       findings() = failure(Phrases.checkFailed(reason)())
 
     finally
+      Jobs.shared.finish(job.id, ended)
       interface.activities() = Sequence()
       running = false
       enabled() = true
@@ -374,16 +383,12 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
           Repository.locate(config.root).lay(none): (repository: Repository) =>
             Census.history(repository, profile.notes.or(t"flare"), profile.name, 200)
 
-  // When something happened, as every tool says it (`Timing.ago`).
-  private def when(millis: Long): Text = Timing.ago(Instant.of[Unix](millis))
-  private def dated(millis: Long): Text = when(millis)
+  // When something happened, as every tool says it (`Timing.ago`), in the reader's language.
+  private def when(instant: Instant over Unix): Text = Timing.ago(instant, locale)
+  private def dated(millis: Long): Text = when(Instant.of[Unix](millis))
 
-  private def marked(chosen: Boolean, label: Text): List[Inline] =
-    if chosen then List(Inline.Toned(Tone.Accent, List(Inline.Emphasis(Inline.text(label)))))
-    else Inline.text(label)
-
-  // Every project's profiles, the selected one marked, then the rules the latest check
-  // found, each with its count, the filtering one marked.
+  // Every project's profiles, the selected one drawn as the chosen one, then the rules the
+  // latest check found, each with its count, the filtering one drawn so too.
   private def navigationBlocks(): Sequence[Block] =
     val known: List[Workspace.Config] = Dashboard.known
 
@@ -396,8 +401,9 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
         val items: List[Block.Item] =
           config.profiles.map: (profile: Workspace.Profile) =>
             val target = Target(config.root, profile.name)
-            val label = marked(selected == target, profile.name)
-            Block.Item(List(Block.Paragraph(label)), profileAction(target))
+            val label: List[Inline] = Inline.text(profile.name)
+            val chosen: Boolean = selected == target
+            Block.Item(List(Block.Paragraph(label)), profileActions(target), selected = chosen)
 
         List(Block.Heading(3, Inline.text(name)), Block.Listing(false, items))
 
@@ -414,9 +420,10 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
           counts.map: (rule: Text, count: Int) =>
             val tally = Inline.Toned(Tone.Muted, List(Inline.Numeral(count.toDouble, 0)))
             val spaced: List[Inline] = List(Inline.Textual(t" "), tally)
-            val label: List[Inline] = marked(filter == rule, Report.named(rule)) + spaced
+            val label: List[Inline] = Inline.text(Report.named(rule)) + spaced
+            val chosen: Boolean = filter == rule
 
-            Block.Item(List(Block.Paragraph(label)), ruleAction(rule))
+            Block.Item(List(Block.Paragraph(label)), ruleActions(rule), selected = chosen)
 
         List(Block.Heading(3, Inline.text(Phrases.rules())), Block.Listing(false, items))
 

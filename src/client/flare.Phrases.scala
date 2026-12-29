@@ -37,29 +37,13 @@ import soundness.*
 // Flare's own words, in each language its dashboard is written in: what it says around a check's
 // findings and a profile's census, as distinct from what a rule or the compiler says of a source,
 // which is in English alone, as is everything Flare prints to a terminal or writes to a record.
-// Each is read under the reader's `Locale`, as `Phrases.profiles()`.
+// Each is a phrase in the languages Pyrocosm's own interface is written in (`Tongue.Phrase`),
+// and is read under the reader's `Locale`, as `Phrases.profiles()`.
 //
 // No `Locale` is in scope here, and none should be: `|` on a `Polyglot` picks one language at
 // once where it finds one.
 object Phrases:
-  import pyrocosm.Tongue.{en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko}
-
-  // The languages Flare's dashboard is written in: those Pyrocosm's interface is.
-  type Spoken = en & fr & de & es & it & pt & pl & ru & zh & ja & tr & id & ko
-  type Phrase = Polyglot[Text, Spoken]
-
-  private val tongues: List[cosmopolite.Language { type Code >: Spoken }] =
-    List(en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko)
-
-  val spoken: List[Text] = tongues.map(_.code)
-
-  val english: Locale[Spoken] = Locale(en)
-
-  // The locale Flare's words are read in, for a language a reader would have: its own, where
-  // Flare has words for it, as `fr` for `fr-CA`; English otherwise.
-  def locale(tongue: Optional[Text]): Locale[Spoken] =
-    val code: Text = tongue.let(_.cut(t"-").head).let(_.lower).or(t"en")
-    Locale(tongues.seek(_.code == code).or(en))
+  import pyrocosm.Tongue.{Phrase, en, fr, de, es, it, pt, pl, ru, zh, ja, tr, id, ko}
 
   // The panels, their headings and the one control.
   val profiles: Phrase =

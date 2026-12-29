@@ -91,6 +91,10 @@ test-plain:
 check: check-scratch
 	flare check $(PATHS)
 
+# Install every library pinned in etc/refs, transitively, from GitHub Releases, as CI does.
+sync-deps:
+	./etc/shared sync-deps.sh
+
 # Install the commands pinned in etc/tools (fume) through their releases' installers.
 tools:
 	./etc/shared tools.sh
@@ -109,4 +113,4 @@ snapshot-prune:
 dev:
 	./mill -w flare.client.compile
 
-.PHONY: check check-scratch xek-fetch tools snapshot snapshot-prune assembly release publishLocal run test test-plain dev install
+.PHONY: check check-scratch xek-fetch tools sync-deps snapshot snapshot-prune assembly release publishLocal run test test-plain dev install

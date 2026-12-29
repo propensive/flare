@@ -1,7 +1,7 @@
 //| mill-version: 1.1.5
 //| mill-jvm-version: temurin:25
 //| mill-jvm-opts: ["-XX:NonProfiledCodeHeapSize=250m", "-XX:ReservedCodeCacheSize=500m", "-Xss16m"]
-//| mvnDeps: ["dev.propensive:crux-mill:0.1.1"]
+//| mvnDeps: ["dev.propensive:crux-mill:0.1.4"]
 
 package build
 
@@ -63,6 +63,15 @@ object settings:
       val dirty: Boolean = os.proc("git", "status", "--porcelain").call(cwd = root).out.text().trim.nonEmpty
       s"$nextVersion-${tree.take(12)}${if dirty then "-dirty" else ""}"
 
+  // The date this build of flare was released, written beside its version as
+  // `META-INF/pyrocosm/flare/date` (`flare about`): `FLARE_RELEASE_DATE` when it is set, and
+  // otherwise the date of HEAD's commit, as `YYYY-MM-DD`, so that the same commit always builds
+  // the same jar.
+  def buildDate(env: Map[String, String]): String =
+    env.get("FLARE_RELEASE_DATE").filter(_.nonEmpty).getOrElse:
+      val root = mill.api.BuildCtx.workspaceRoot
+      os.proc("git", "log", "-1", "--format=%cs").call(cwd = root).out.text().trim
+
   // The options the Soundness-based modules (`client`, `launcher`, `test`) compile with: the
   // fork's opt-in behaviours, capture checking, and the proscenium predef, exactly as flame.
   val scalaOptions = Seq(
@@ -74,6 +83,7 @@ object settings:
     "-Zopaque-mutability",
     "-Zpure-iarrays",
     "-Zfrozen-pure",
+    "-Zgatherable-varargs",  // as Soundness's own build has it, and every tool's
     "-Zretains-bounds",
     "-Zretains-skolems",
     "-Zspreadable-varargs",
@@ -102,10 +112,13 @@ object settings:
     "-language:experimental.saferExceptions",
     "-language:experimental.subCases",
     "-language:experimental.multiSpreads",
-    // Capture checking, as enabled throughout Soundness. Separation checking is left off, as in
-    // flame: the compiler-driving code threads `Tactic` capabilities through context-function
-    // result types in a way the separation checker rejects.
+    // Capture checking and separation checking, as Soundness's strictest modules, Fever, Fume
+    // and Fury are built. Separation checking was left off until 2026-12-29, when it was tried
+    // and refused one thing, the dispatch given to `Tool#standard`, which is now vouched pure
+    // where it is given (`Client.run`), as Fume's is. `records` and the plugin are built
+    // without either.
     "-Ycc-new",
+    "-language:experimental.separationChecking",
     "-language:experimental.captureChecking"
   )
 
@@ -300,7 +313,8 @@ object flare extends Project:
 
     override def scalacOptions =
       (settings.scalaOptions ++ settings.predef).filterNot: option =>
-        option == "-Ycc-new" || option == "-language:experimental.captureChecking"
+        option == "-Ycc-new" || option == "-language:experimental.captureChecking" ||
+          option == "-language:experimental.separationChecking"
 
   // The command-line client library (`flare.Client.run` and its helpers): reads the project's
   // configuration, drives the compiler over its sources, and renders what the engine finds. NOT
@@ -313,12 +327,15 @@ object flare extends Project:
         :+ mvn"org.scala-lang:scala3-compiler_3:${settings.scalaVersion}"
 
     // Flare's own version, as `flare --version` and `flare about` report it and the census
-    // records it: see `settings.buildVersion`. Written where Pyrocosm's `Tool` reads it.
+    // records it, and the date it was released: see `settings.buildVersion` and
+    // `settings.buildDate`. Written where Pyrocosm's `Tool` reads them.
     def buildVersion = Task.Input(settings.buildVersion(Task.env))
+    def buildDate = Task.Input(settings.buildDate(Task.env))
 
     override def resources = Task:
-      val file = Task.dest / "META-INF" / "pyrocosm" / "flare" / "version"
-      os.write.over(file, buildVersion() + "\n", createFolders = true)
+      val directory = Task.dest / "META-INF" / "pyrocosm" / "flare"
+      os.write.over(directory / "version", buildVersion() + "\n", createFolders = true)
+      os.write.over(directory / "date", buildDate() + "\n", createFolders = true)
       super.resources() ++ Seq(PathRef(Task.dest))
 
   // The invocation point, ALONE in its own module (`src/launcher/flare_launcher.scala` — just the

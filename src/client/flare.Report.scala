@@ -36,15 +36,13 @@ package flare
 // names, so the umbrella import leaves those out and the model's own names are used directly.
 import soundness.{Language as _, *}
 import dysasymptotics.linearSize
-import palettes.solarizedDarkGaugePalette
 import pyrocosm.Filing
-import pyrocosm.{Block, Inline, Language, TerminalRenderer, Tone, modelLines}
-import tableStyles.thickTableStyle
-import textMetrics.uniformMetric
+import pyrocosm.{Block, Inline, Language, Tone, Tongue, modelLines}
 
 // What a check found, rendered once: a paragraph and a highlighted excerpt per violation, then a
-// table of the rules that fired, through Pyrocosm's semantic model and its terminal renderer. In
-// terse mode (for CI, or on request) one grep-able line per finding instead.
+// table of the rules that fired, in Pyrocosm's semantic model. How they are printed is
+// Pyrocosm's (`Tool#report`): drawn for a terminal, or one grep-able line per finding for a
+// log, a pipe or an agent, and on request.
 object Report:
   // A finding's `rule` is a rule of the style's code without the `↯/`, `c.2.2.1`, or a project
   // rule's name, or `parse` for a source which did not parse; `code` is what it is reported
@@ -62,9 +60,6 @@ object Report:
     def project: Boolean =
       code.subdivision == FlareBolts.plugin && code.error == FlareBolts.projectViolation
 
-    // How a line reporting the finding begins: `↯/f.21.1/c.2.2.1`, or `↯/f.21.2 cast:`.
-    def label: Text = if project then t"${code.label} $rule:" else code.label
-
   // The code a violation of `rule` is reported under, as the plugin reports it: flare's violation
   // of a style rule carrying the rule's own code, `↯/f.21.1/c.2.2.1`, or its violation of a
   // project rule, `↯/f.21.2`.
@@ -78,18 +73,22 @@ object Report:
   // already knows.
   def relative(root: Text, path: Text): Text = Filing.relative(root, path)
 
-  def rich(root: Text, findings: List[Finding], texts: Map[Text, Text], files: Int, width: Int)
-    ( using Stdio )
-  :   Unit =
+  // Every finding as a diagnostic, each with its excerpt of the source it is in, where that
+  // was read.
+  def excerpts(root: Text, findings: List[Finding], texts: Map[Text, Text]): List[Block] =
+    findings.map: (finding: Finding) => excerpt(root, finding, texts.at(finding.path).or(t""))
 
-    val renderer = TerminalRenderer()
+  // A source which did not parse, as a finding: under the rule `parse`, an error, with the
+  // code the compiler's complaint is reported under.
+  def unparsed(diagnostic: flare.Frontend.Diagnostic): Finding =
+    Finding
+      ( diagnostic.path, diagnostic.line, diagnostic.column, t"parse", diagnostic.message, true,
+        diagnostic.bolt )
 
-    val excerpts: List[Block] =
-      findings.map: (finding: Finding) => excerpt(root, finding, texts.at(finding.path).or(t""))
-
-    val blocks: List[Block] = excerpts + List(summary(findings, files))
-
-    renderer.blocks(blocks, width).each: line => Out.println(line)
+  // The sources which did not parse, as diagnostics, for a command which can do nothing with
+  // the rest and reports these alone.
+  def unparsed(root: Text, diagnostics: List[flare.Frontend.Diagnostic]): List[Block] =
+    excerpts(root, diagnostics.map(unparsed(_)), Map())
 
   // The finding as a diagnostic: where, its code, what (after a project rule's name); and the
   // line it is on, a line of context either side, numbered as the file numbers them, with a
@@ -128,10 +127,10 @@ object Report:
   // Rule, count, severity: in English for a terminal, and in its reader's language on the
   // dashboard.
   def summary
-    ( findings: List[Finding], files: Int, locale: Locale[Phrases.Spoken] = Phrases.english )
+    ( findings: List[Finding], files: Int, locale: Locale[Tongue.Chrome] = Tongue.english )
   :   Block =
 
-    given Locale[Phrases.Spoken] = locale
+    given Locale[Tongue.Chrome] = locale
     val rules: List[Text] = findings.map(_.rule).distinct
 
     val rows: List[Block.Row] =
@@ -161,22 +160,17 @@ object Report:
           Inline.text(caption) )
 
   // The census as a table of indicator and total, with the tree hash it was measured on.
-  def census(totals: List[(Text, Int)], files: Int, tree: Text, width: Int)(using Stdio): Unit =
-    val renderer = TerminalRenderer()
-
+  def census(totals: List[(Text, Int)], files: Int, tree: Text): Block =
     val rows: List[Block.Row] =
       totals.map: (indicator: Text, total: Int) =>
         val count = Block.Cell(List(Inline.Numeral(total.toDouble, 0)))
         Block.Row(List(Block.Cell(Inline.text(indicator)), count))
 
-    val table: Block =
-      if rows.nil then Block.Paragraph(Inline.text(t"Nothing to count in $files files"))
-      else
-        Block.Table
-          ( List
-              ( Block.Column(Inline.text(t"Indicator")),
-                Block.Column(Inline.text(t"Total"), Block.Alignment.End, numeric = true) ),
-            rows,
-            Inline.text(t"$files files; input tree $tree") )
-
-    renderer.blocks(List(table), width).each: line => Out.println(line)
+    if rows.nil then Block.Paragraph(Inline.text(t"Nothing to count in $files files"))
+    else
+      Block.Table
+        ( List
+            ( Block.Column(Inline.text(t"Indicator")),
+              Block.Column(Inline.text(t"Total"), Block.Alignment.End, numeric = true) ),
+          rows,
+          Inline.text(t"$files files; input tree $tree") )
