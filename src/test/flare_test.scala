@@ -2136,6 +2136,16 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == Nil)
 
+    suite(m"Exit statuses"):
+      test(m"Every status of flare's own is in 32–99, and no two are the same"):
+        val own =
+          proscenium.List
+            ( ParseFailure, NoRepository, NotesFailed, ModelFailed, AssessIncomplete )
+
+        pyrocosm.Harness.statuses(own).stdlib
+
+      . assert(_ == Nil)
+
     suite(m"Linter"):
       test(m"The linter reports violations with severities and the census"):
         val parsed = parse("val x = y.asInstanceOf[Int] \n")

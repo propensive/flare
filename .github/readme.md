@@ -131,7 +131,26 @@ counts as they arrive. With `--terse`, or under GitHub Actions or a coding agent
 `path:line:column: level: [code] message` line per finding instead, with no board. Where the
 output or the input is not a terminal there is no board either; and where the output is piped,
 or redirected to a file, whatever is printed is plain text, with no escape sequences. It exits
-non-zero when any error-severity rule fired (status 1) or a source failed to parse (status 5).
+non-zero when any error-severity rule fired (status 1) or a source failed to parse (status 32).
+
+### Exit statuses
+
+The statuses every Pyrocosm tool shares mean in flare what they mean in the others; flare's own
+are numbered from 32.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | the command succeeded, and no error-severity rule fired |
+| 1 | one or more error-severity violations were reported |
+| 2 | the command line was not understood |
+| 3 | no `.pyrocosm/flare/config.tel` was found |
+| 16 | no credential of the name a model asks for is configured |
+| 17 | the configuration could not be used |
+| 32 | a source file could not be parsed |
+| 33 | the project is not in a git repository |
+| 34 | the git notes could not be written or read |
+| 35 | the model could not be consulted |
+| 36 | some candidates were not judged |
 
 The compiler is invoked on the profile's sources and stopped after the last phase any enabled
 rule needs — the parser, for every rule so far — so a check costs a parse and needs no
