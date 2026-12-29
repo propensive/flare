@@ -130,7 +130,10 @@ board closes. `metrics` shows the same board for parsing and counting, listing e
 counts as they arrive. With `--terse`, or under GitHub Actions or a coding agent, it prints one
 `path:line:column: level: [code] message` line per finding instead, with no board. Where the
 output or the input is not a terminal there is no board either; and where the output is piped,
-or redirected to a file, whatever is printed is plain text, with no escape sequences. It exits
+or redirected to a file, whatever is printed is plain text, with no escape sequences. What a
+command was asked for (the findings, a census, a ranking, the options) is printed on standard
+output; what it says besides (a failure and its code, a configuration it cannot use, the
+progress of an assessment, where a census was recorded) is printed on standard error. It exits
 non-zero when any error-severity rule fired (status 1) or a source failed to parse (status 32).
 
 ### Exit statuses
