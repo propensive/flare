@@ -296,6 +296,13 @@ private def loaded(workspace: Workspace.Outcome)(using Stdio)
 
       Tool.Misconfigured
 
+// The word for who ran the command, as a job says who asked for it.
+private def invoker(using Environment): Text = pyrocosm.Invoker.detect match
+  case pyrocosm.Invoker.Human         => t"human"
+  case pyrocosm.Invoker.Claude        => t"claude"
+  case pyrocosm.Invoker.Codex         => t"codex"
+  case pyrocosm.Invoker.GithubActions => t"github-actions"
+
 // What a check can end with, once it has a profile to check.
 private type Checked = Exit | Tool.Failed.type | ParseFailure.type | Tool.Aborted.type
 
@@ -336,16 +343,22 @@ private def check
           // as each file is checked, under a gauge of files parsed and then checked, and are
           // printed once it has closed. Where there is none, each finding is printed as it
           // is found, in the report's manner.
-          val board: Optional[Board] = Boards.board(t"flare: ${profile.name}", manner)
+          // The check is a job of the daemon, so that it is seen, and can be called off,
+          // from wherever the daemon's jobs are shown; the board's gauge is that job's.
+          val called: Atomic[Boolean] = Atomic(false)
+          val job: pyrocosm.Job = Checking.begin(profile.name, invoker, called)
+          val board: Optional[Board] = Boards.board(t"flare: ${profile.name}", manner, job.id)
           val reporter: Boards.Reporter = Boards.reporter(board, Flare.columns, manner)
 
           // An interrupt, or leaving the board, calls the check off: the files not yet
           // checked are left, and the command ends as one which was interrupted does.
           Attend.aborting[Checked](board): (watch: Attend.Watch) =>
-            val sink: Checking.Sink = Checking.Sink(board, reporter, watch, config.root)
+            val sink: Checking.Sink =
+              Checking.Sink(board, reporter, watch, config.root, job, called)
 
             val outcome: Checking.Outcome =
-              Boards.showing(board)(Checking.run(profile, pluginConfig, files, sink))
+              Checking.carry(job, sink):
+                Boards.showing(board)(Checking.run(profile, pluginConfig, files, sink))
 
             // Each finding is a diagnostic, and so is printed on standard error; the table
             // of the rules which fired is the check's result, on standard output. A check

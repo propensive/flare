@@ -2224,6 +2224,62 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == 0)
 
+    suite(m"A check as a job"):
+      import anticipation.Text
+
+      val nothing: Checking.Outcome =
+        val none: flare.Frontend.Result = flare.Frontend.Result(proscenium.List(), proscenium.List())
+        Checking.Outcome(0, none, proscenium.List())
+
+      // A sink which shows nothing, and is called off when the job is.
+      def sink(called: rudiments.Atomic.Bool): Checking.Sink = new Checking.Sink:
+        def aborted: Boolean = called()
+        def gauge(status: pyrocosm.Status, caption: Text): Unit = ()
+        def found(finding: flare.Report.Finding, text: Text): Unit = ()
+
+      def outcome(job: pyrocosm.Job): Option[String] =
+        pyrocosm.Jobs.shared.all().stdlib.find(_.id == job.id).flatMap: job =>
+          job.outcome match
+            case outcome: pyrocosm.Job.Outcome => Some(outcome.word.toString)
+            case _                             => None
+
+      test(m"A check is a running job of the daemon until it ends, and then succeeded"):
+        val called = rudiments.Atomic(false)
+        val job = Checking.begin(Text("default"), Text("human"), called)
+        var during: Boolean = false
+
+        Checking.carry(job, sink(called)):
+          during = pyrocosm.Jobs.shared.running.stdlib.exists(_.id == job.id)
+          nothing
+
+        (during, pyrocosm.Jobs.shared.running.stdlib.exists(_.id == job.id), outcome(job))
+
+      . assert(_ == (true, false, Some("succeeded")))
+
+      test(m"A check which is called off as a job is told so, and ends cancelled"):
+        val called = rudiments.Atomic(false)
+        val job = Checking.begin(Text("default"), Text("dashboard"), called)
+        val check = sink(called)
+
+        Checking.carry(job, check):
+          pyrocosm.Jobs.shared.cancel(job.id)
+          nothing
+
+        (check.aborted, outcome(job))
+
+      . assert(_ == (true, Some("cancelled")))
+
+      test(m"A check which could not be finished ends failed"):
+        val called = rudiments.Atomic(false)
+        val job = Checking.begin(Text("default"), Text("human"), called)
+
+        try Checking.carry(job, sink(called))(throw new RuntimeException("broken"))
+        catch case _: RuntimeException => ()
+
+        outcome(job)
+
+      . assert(_ == Some("failed"))
+
     suite(m"Reserved names"):
       test(m"A profile may take the name of no subcommand, flare's own or Pyrocosm's"):
         val reserved: Set[String] = Workspace.reserved.stdlib.map(_.toString)

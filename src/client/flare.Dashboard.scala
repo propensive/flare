@@ -37,7 +37,7 @@ package flare
 import soundness.{Report as _, *}
 import dysasymptotics.linearSize
 import pyrocosm.{Action, Actions, Activity, Audience, Block, Control, Event, Hints, Inline}
-import pyrocosm.{Interface, Live, Panel}
+import pyrocosm.{Interface, Job, Jobs, Live, Panel}
 import pyrocosm.{Timing, Tone, Tongue, Tool, WebService, hints}
 
 // The dashboard as the web front-end `Tool` serves from the daemon: launched once, for as long
@@ -242,21 +242,29 @@ final class Dashboard
     Sequence(Block.Paragraph(List(Inline.Toned(Tone.Failure, Inline.text(message)))))
 
   // The check in flight, as the interface's one activity: its gauge, captioned by the stage.
-  private def progress(target: Target, gauge: pyrocosm.Status, caption: Text): Unit =
+  // The activity has the id of the check's job, so that what shows the daemon's jobs beside
+  // an interface's activities shows the check once; the job is told how far it has got too,
+  // for those who see it without this page.
+  private def progress(job: Job, target: Target, gauge: pyrocosm.Status, caption: Text): Unit =
     val label = Inline.text(Phrases.checkingProfile(target.profile)())
-    val activity = Activity(t"check", label, gauge, state = Inline.text(caption))
+    val activity = Activity(job.id, label, gauge, state = Inline.text(caption))
+    Jobs.shared.progress(job.id, gauge, Inline.text(caption))
     interface.activities() = Sequence(activity)
 
   // Checks the profile, the findings scrolling into the primary panel as they are found under
   // a gauge in the masthead, then shows the whole outcome at the head of the findings. The
   // configuration is reloaded for the check, so an edit since the project was registered is
-  // honoured.
+  // honoured. The check is a job of the daemon, as one a command runs is: it is seen wherever
+  // the daemon's jobs are, and stops at the next file when it is called off there.
   private def check(target: Target): Unit =
     running = true
     enabled() = false
     filter = Unset
     findings() = Sequence()
-    progress(target, pyrocosm.Status.Indeterminate(), Phrases.starting())
+    val called: Atomic[Boolean] = Atomic(false)
+    val job: Job = Checking.begin(target.profile, t"dashboard", called)
+    var ended: Job.Outcome = Job.Outcome.Failed
+    progress(job, target, pyrocosm.Status.Indeterminate(), Phrases.starting())
 
     try
       // The daemon's own environment says where the user's configuration is: a check asked for
@@ -279,17 +287,23 @@ final class Dashboard
                 val files = safely(Sources.expand(config.root, profile, Nil)).or(Nil)
 
                 val sink: Checking.Sink = new Checking.Sink:
-                  def aborted: Boolean = false
+                  def aborted: Boolean = called()
 
                   // The stage is the checker's to name, in English, for a terminal; it has
                   // one, which is said here in the reader's language.
                   def gauge(status0: pyrocosm.Status, caption: Text): Unit =
-                    progress(target, status0, Phrases.checking())
+                    progress(job, target, status0, Phrases.checking())
 
                   def found(finding: Report.Finding, text: Text): Unit =
                     findings.append(Report.excerpt(config.root, finding, text))
 
                 val outcome = Checking.run(profile, plugin.config, files, sink)
+
+                ended =
+                  if called() then Job.Outcome.Cancelled
+                  else if outcome.errors then Job.Outcome.Failed
+                  else Job.Outcome.Succeeded
+
                 checked = Checked(config, profile, outcome, now())
                 showFindings()
 
@@ -312,6 +326,7 @@ final class Dashboard
       findings() = failure(Phrases.checkFailed(reason)())
 
     finally
+      Jobs.shared.finish(job.id, ended)
       interface.activities() = Sequence()
       running = false
       enabled() = true
