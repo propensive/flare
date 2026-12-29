@@ -288,10 +288,12 @@ private def loaded(workspace: Workspace.Outcome)(using Stdio)
       failure(1, 1)(t"no .pyrocosm/flare/config.tel was found here or above")
       Tool.Missing
 
-    // Each error is labelled with its own code.
-    case Workspace.Outcome.Invalid(file, errors) =>
-      Err.println(t"flare: $file could not be used:")
-      errors.each: (error: Text) => Err.println(t"  $error")
+    // Each error is labelled with its own code, under the file it is an error of.
+    case Workspace.Outcome.Invalid(faults) =>
+      faults.each: (fault: Workspace.Fault) =>
+        Err.println(t"flare: ${fault.file} could not be used:")
+        fault.errors.each: (error: Text) => Err.println(t"  $error")
+
       Tool.Misconfigured
 
 // What a check can end with, once it has a profile to check.

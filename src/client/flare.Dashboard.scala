@@ -300,9 +300,12 @@ final class Dashboard
           val label = pyrocosm.Bolts(FlareBolts.client, 1, 1).label
           findings() = failure(t"$label No .pyrocosm/flare/config.tel was found at ${target.root}")
 
-        case Workspace.Outcome.Invalid(file, errors) =>
-          val heading = Inline.text(Phrases.unusableFile(file)())
-          findings() = Sequence(Block.Notice(Tone.Failure, heading, errors.map(Block.paragraph)))
+        case Workspace.Outcome.Invalid(faults) =>
+          val notices: List[Block] = faults.map: (fault: Workspace.Fault) =>
+            val heading = Inline.text(Phrases.unusableFile(fault.file)())
+            Block.Notice(Tone.Failure, heading, fault.errors.map(Block.paragraph))
+
+          findings() = notices.to[Sequence]
 
     catch case error: Exception =>
       val reason = Optional(error.getMessage).let(_.tt).or(error.getClass.getName.nn.tt)

@@ -2281,8 +2281,19 @@ object Tests extends Suite(m"Flare Tests"):
           Nil
 
       def errors(outcome: Workspace.Outcome): List[String] = outcome match
-        case Workspace.Outcome.Invalid(_, errors) => errors.stdlib.map(_.toString)
-        case _                                    => Nil
+        case Workspace.Outcome.Invalid(faults) =>
+          faults.stdlib.flatMap(_.errors.stdlib.map(_.toString))
+
+        case _ =>
+          Nil
+
+      // The files at fault, each with how many errors it has.
+      def faulted(outcome: Workspace.Outcome): List[(String, Int)] = outcome match
+        case Workspace.Outcome.Invalid(faults) =>
+          faults.stdlib.map: fault => (fault.file.toString, fault.errors.stdlib.length)
+
+        case _ =>
+          Nil
 
       test(m"The user's file supplies a model the project's does not define"):
         models(read(project, Some(user("claude-opus-4-5", "batches"))))
@@ -2302,6 +2313,21 @@ object Tests extends Suite(m"Flare Tests"):
             List
               ( "↯/f.23.2.4 model `sonnet` in user.tel: `eventually` is not a mode; expected " +
                 "`batches` or `realtime`" )
+
+      test(m"A fault in a model of the user's is a fault of the user's file alone"):
+        faulted(read(project, Some(user("claude-opus-4-5", "eventually"))))
+
+      . assert(_ == List(("user.tel", 1)))
+
+      test(m"A fault of the project's own is reported under the project's file"):
+        faulted(read(project, None))
+
+      . assert(_ == List(("config.tel", 1)))
+
+      test(m"Faults in both files are reported under each, the project's first"):
+        faulted(read(project.replace("model sonnet", "model opus"), Some(user("x", "eventually"))))
+
+      . assert(_ == List(("config.tel", 1), ("user.tel", 1)))
 
     suite(m"The census as a note"):
       import anticipation.Text
