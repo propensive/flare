@@ -59,7 +59,7 @@ object Census:
   // The moment of a measurement, as it is written in a note: ISO 8601, in UTC.
   def moment(): Text =
     import calendars.gregorianCalendar
-    (now() in tz"UTC").show
+    (now() in unsafely(Timezone(t"UTC"))).show
 
   case class Measurement
     ( profile:  Text,

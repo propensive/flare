@@ -2228,8 +2228,8 @@ object Tests extends Suite(m"Flare Tests"):
       import anticipation.Text
 
       val nothing: Checking.Outcome =
-        val none: flare.Frontend.Result = flare.Frontend.Result(proscenium.List(), proscenium.List())
-        Checking.Outcome(0, none, proscenium.List())
+        val result = flare.Frontend.Result(proscenium.List(), proscenium.List())
+        Checking.Outcome(0, result, proscenium.List())
 
       // A sink which shows nothing, and is called off when the job is.
       def sink(called: rudiments.Atomic.Bool): Checking.Sink = new Checking.Sink:

@@ -201,9 +201,16 @@ object Client uses parasite.threads, surveillance.Watcher:
     given executive: exoskeleton.executives.CompletionsExecutive =
       caps.unsafe.unsafeAssumePure(executives.completionsExecutive)
 
+    // The dispatch is vouched pure, as the executive is: it uses the invocation's capabilities,
+    // which `standard` is given beside it, and the separation checker takes the two for one
+    // capability held twice.
     cli:
-      Flare.standard:
-        dispatch()
+      val work: Configurator -> Execution =
+        caps.unsafe.unsafeAssumePure: (configurator: Configurator) =>
+          given Configurator = configurator
+          dispatch()
+
+      Flare.standard(work(summon[Configurator]))
 
 // The dispatch is a method rather than the body of the `cli` block: that block runs on a
 // connection's task and may retain only what is durable, a rule the inline body's closures (a
