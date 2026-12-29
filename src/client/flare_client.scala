@@ -222,10 +222,22 @@ private def dispatch()
   val directory: Text = summon[Cli].workingDirectory.directory()
   val workspace: Workspace.Outcome = Workspace.load(directory)
 
-  // The dashboard offers the profiles of every project the daemon has seen.
+  // The dashboard offers the profiles of every project the daemon has seen. And a profile is
+  // named by a word of the command line, so each word which is neither an option nor the
+  // value of one is offered the configuration's profiles where it is being completed, beside
+  // whatever else may stand there: a subcommand, which adds itself as it is matched below.
   workspace match
-    case Workspace.Outcome.Loaded(config) => flare.Dashboard.register(config)
-    case _                                => ()
+    case Workspace.Outcome.Loaded(config) =>
+      flare.Dashboard.register(config)
+
+      val profiles: List[Suggestion] = config.profiles.map: (profile: Workspace.Profile) =>
+        Suggestion(profile.name, t"a profile of this project", operand = true)
+
+      arguments.operands(List(ui.Show, ui.Limit)).each: (argument: Argument) =>
+        argument.suggest(profiles + prior)
+
+    case _ =>
+      ()
 
   // Each arm refuses the options its command does not take before anything else, and the
   // configuration is asked for only by a command which has been understood: outside a project,
