@@ -2283,9 +2283,9 @@ object Tests extends Suite(m"Flare Tests"):
     suite(m"Reserved names"):
       test(m"A profile may take the name of no subcommand, flare's own or Pyrocosm's"):
         val reserved: Set[String] = Workspace.reserved.stdlib.map(_.toString)
-        List("check", "assess", "help", "swarm", "upgrade", "default").filter(reserved)
+        List("check", "assess", "help", "hub", "log", "upgrade", "default").filter(reserved)
 
-      . assert(_ == List("check", "assess", "help", "swarm", "upgrade"))
+      . assert(_ == List("check", "assess", "help", "hub", "log", "upgrade"))
 
     suite(m"The user's models"):
       val project: String =
