@@ -2171,6 +2171,59 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == "src/Foo.scala:12:5: warning: ↯/f.21.2 cast: no casts here")
 
+    suite(m"The dashboard's check"):
+      import anticipation.Text
+
+      val project: String =
+        """|tel 1.0
+           |
+           |profile default
+           |  source src/**/*.scala
+           |""".stripMargin
+
+      // A dashboard whose checks are counted and never run, pressed and then ticked.
+      def begun(presses: Int): Int =
+        Workspace.document(Text(project)) match
+          case tel: stratiform.Tel =>
+            val root: Text = Text("/flare-test-project")
+
+            Workspace.read(Text("config.tel"), root, tel, vacuous.Unset, Text("user.tel")) match
+              case Workspace.Outcome.Loaded(config) => Dashboard.register(config)
+              case _                                => ()
+
+          case _ =>
+            ()
+
+        var started: Int = 0
+        val dashboard: Dashboard = Dashboard(start = (work: () => Unit) => started += 1)
+
+        (1 to presses).foreach: _ =>
+          dashboard.interface.controls.stdlib.foreach:
+            case pyrocosm.Control.Button(_, action, _) =>
+              dashboard.handle(pyrocosm.Event.Pressed(action))
+
+            case _ =>
+              ()
+
+        dashboard.tick()
+        dashboard.tick()
+        started
+
+      test(m"A check which is asked for is begun by the tick, which does not run it"):
+        begun(1)
+
+      . assert(_ == 1)
+
+      test(m"A check is not begun again while one is running"):
+        begun(3)
+
+      . assert(_ == 1)
+
+      test(m"No check is begun which was not asked for"):
+        begun(0)
+
+      . assert(_ == 0)
+
     suite(m"Reserved names"):
       test(m"A profile may take the name of no subcommand, flare's own or Pyrocosm's"):
         val reserved: Set[String] = Workspace.reserved.stdlib.map(_.toString)

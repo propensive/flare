@@ -53,12 +53,28 @@ object Dashboard:
 
   // Served until `stop`, as every tool's web front-end is (`WebService`): the ticker drives the
   // dashboard a few times a second for as long as the front-end runs, which is what notices a
-  // project newly registered, runs a requested check, and reads a selected profile's census;
-  // nothing runs on the front-end's threads. Each session's dashboard is built for whoever it
-  // is for, and says Flare's words in the first of their languages it has them in.
-  val web: Tool.Web = WebService.attending(): (audience: Audience) =>
-    val dashboard = Dashboard(locale(audience))
-    WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
+  // project newly registered, starts a requested check, and reads a selected profile's census;
+  // nothing runs on the front-end's threads. A check is long, and is run on neither: each is a
+  // task of its own under the serving's monitor (`starting`), so that the ticker goes on
+  // drawing the dashboard while it runs. Each session's dashboard is built for whoever it is
+  // for, and says Flare's words in the first of their languages it has them in.
+  val web: Tool.Web =
+    WebService.prepared(setup = starting): (start: Start, audience: Audience) =>
+      val dashboard = Dashboard(locale(audience), start)
+      WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
+
+  // How a dashboard starts work which is too long for its ticker.
+  type Start = (() => Unit) -> Unit
+
+  // Work begun as a task of the serving, which outlives the tick that asked for it and ends
+  // with the serving. It is made once for a serving and kept by its sessions, and the work
+  // is a dashboard's own, which lives as long as its session: both are vouched pure, as what
+  // a front-end keeps is.
+  private def starting(using Monitor, Probate): Start =
+    scala.caps.unsafe.unsafeAssumePure: (work: () => Unit) =>
+      val task: () -> Unit = scala.caps.unsafe.unsafeAssumePure(work)
+      async(task())
+      ()
 
   // The locale Flare's words are said in to a reader: the first of their languages Flare has
   // words for, a region's as its language's, and English where it has none of them.
@@ -91,7 +107,13 @@ object Dashboard:
 // fired, and the census `flare metrics` has recorded for it, commit by commit. Its own words are
 // said in its reader's language (`locale`); what a rule says of a source, a profile's and an
 // indicator's name, and why a configuration could not be used are as they were written.
-final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
+//
+// `start` begins a check; by default it is run where it is asked for, which is right only for
+// a dashboard nothing ticks.
+final class Dashboard
+  ( locale: Locale[Phrases.Spoken] = Phrases.english,
+    start:  Dashboard.Start        = (work: () => Unit) => work() ):
+
   private given Locale[Phrases.Spoken] = locale
 
   // A profile in a project, as the navigation offers it.
@@ -209,8 +231,9 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
     case _ =>
       ()
 
-  // The serving loop's beat: a selection where there is none yet, a requested check, the
-  // selection's census, and whatever the navigation and summary must now show.
+  // The serving loop's beat: a selection where there is none yet, a requested check begun,
+  // the selection's census, and whatever the navigation and summary must now show. The check
+  // is only begun here: it is `start`'s to run, so the beat goes on while it does.
   def tick(): Unit =
     if selected.absent then
       Dashboard.known.head.let: (config: Workspace.Config) =>
@@ -219,7 +242,12 @@ final class Dashboard(locale: Locale[Phrases.Spoken] = Phrases.english):
 
     if requested && !running then
       requested = false
-      selected.let(check(_))
+
+      selected.let: (target: Target) =>
+        running = true
+
+        start: () =>
+          check(target)
 
     selected.let: (target: Target) =>
       val edition: Long = Dashboard.edition
