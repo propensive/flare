@@ -99,11 +99,8 @@ object Oracle:
   // A batch's request identifier: the digests it contains, digested again, which fits the
   // wire's rules for an identifier and maps an outcome back to its batch without a table.
   def identifier(batch: List[Candidates.Candidate], digests: Text -> Text): Text =
-    import alphabets.hexLowerCase
-    import providers.javaBaseProvider
-
-    val joined: Text = batch.map { candidate => digests(candidate.normalised.tt) }.join(t"\n")
-    joined.digest[Sha2[256]].serialize[Hex].keep(40)
+    val contained: List[Text] = batch.map { candidate => digests(candidate.normalised.tt) }
+    pyrocosm.Digests.of(contained*).keep(40)
 
   // Anthropic, through sibylline.
   class Anthropic

@@ -38,7 +38,7 @@ import soundness.*
 import alphabets.hexLowerCase
 import dysasymptotics.linearSize
 import providers.javaBaseProvider
-import pyrocosm.Filing
+import pyrocosm.{Digests, Filing}
 
 // One assessment, as `flare assess` runs it: the compiler over a profile's files, the candidate
 // extractor over each unit, then — for every definition without a valid judgement already in
@@ -99,11 +99,15 @@ object Assessing:
     Candidates.Filters(rule.lines, kinds, names, bodies, rule.noUsing || rule.admissions.nil, gates)
 
   // The criteria, digested: a changed weight or wording re-judges as a changed rubric does.
-  def criteriaDigest(rule: Workspace.Assessment): Text =
-    val lines: List[Text] =
-      rule.criteria.map: (c: Workspace.Criterion) => t"${c.id} ${c.weight.show} ${c.text}"
+  private def criteriaLines(rule: Workspace.Assessment): List[Text] =
+    rule.criteria.map: (c: Workspace.Criterion) => t"${c.id} ${c.weight.show} ${c.text}"
 
-    lines.join(t"\n").digest[Sha2[256]].serialize[Hex]
+  def criteriaDigest(rule: Workspace.Assessment): Text = Digests.of(criteriaLines(rule)*)
+
+  // The digest an earlier Flare gave the same criteria, as `Rubric.earlier` is a rubric's: a
+  // judgement recorded under it is still read.
+  def earlierCriteria(rule: Workspace.Assessment): Text =
+    criteriaLines(rule).join(t"\n").digest[Sha2[256]].serialize[Hex]
 
   // Whether a `calls` signal's value — `1`, `2`, `4+` — describes the candidate's call count.
   private def calls(value: Text, count: Int): Boolean =
@@ -214,7 +218,7 @@ object Assessing:
   :   Outcome =
 
     val criteria: Text = criteriaDigest(rule)
-    val measured: Text = java.time.Instant.now().nn.toString.tt
+    val measured: Text = Census.moment()
     val admit = filters(rule)
     val result = flare.Frontend.run(files, profile.languages, t"parser"): (phase: String) => ()
 
@@ -255,7 +259,9 @@ object Assessing:
         Map.from:
           withDigests.map(_(1)).stdlib.distinct.flatMap: (d: Text) =>
             val found =
-              Recording.judgement(repository, rule.name, d, rubric.digest, criteria, model.model)
+              Recording.judgement
+                ( repository, rule.name, d, rubric.digests, List(criteria, earlierCriteria(rule)),
+                  model.model )
 
             found.option.map: j => (d, j)
 
@@ -330,13 +336,9 @@ object Assessing:
       if dryRun || tree == t"" then Unset
       else
         val treeNote = Recording.record(repository, assessment)
-        val namespace = Recording.namespace(rule.name)
+        val bound = head == t"" || repository.bind(head, tree)
 
-        val pointer =
-          if head == t"" then true
-          else repository.appendNote(namespace, head, Recording.pointer(assessment))
-
-        recordedJudgements && treeNote && pointer
+        recordedJudgements && treeNote && bound
 
     Outcome
       ( assessment, scored, withDigests, judged.size, stored.size, unjudged,

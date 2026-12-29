@@ -36,7 +36,7 @@ package flare
 // classpath through anthology.
 import soundness.{Report as _, *}
 import dysasymptotics.linearSize
-import pyrocosm.{Attend, Board, Boards, Status as Gauge}
+import pyrocosm.{Attend, Board, Boards, Inline, Job, Jobs, Status as Gauge}
 
 // `flare.Frontend`, qualified throughout: the `soundness.*` wildcard exports scintillate's
 // `Frontend` too, now that the web front-end is on the classpath.
@@ -46,16 +46,51 @@ import pyrocosm.{Attend, Board, Boards, Status as Gauge}
 // gauge of files parsed and then checked. The sink decides where it all goes — a terminal
 // board, or the dashboard's cells — and can call the check off.
 object Checking:
+  // A check as a job of the daemon, running from now: what its other commands, its dashboard
+  // and the other tools of the swarm show while it runs, and may call off. `invoker` is the
+  // word for who asked for it, and `called` is set when it is called off, which the check's
+  // sink is to notice.
+  def begin(profile: Text, invoker: Text, called: Atomic[Boolean]): Job =
+    Jobs.shared.begin(Inline.text(t"check $profile"), invoker)(() => called() = true)
+
+  // Carries a check out as its job, which is ended however the check ends: called off,
+  // failed if anything it found is an error or it could not be finished, and succeeded
+  // otherwise.
+  def carry(job: Job, sink: Sink)(check: => Outcome): Outcome =
+    var ended: Job.Outcome = Job.Outcome.Failed
+
+    try
+      val outcome: Outcome = check
+
+      ended =
+        if sink.aborted then Job.Outcome.Cancelled
+        else if outcome.errors then Job.Outcome.Failed
+        else Job.Outcome.Succeeded
+
+      outcome
+
+    finally Jobs.shared.finish(job.id, ended)
+
   object Sink:
     // A command's: each finding goes to its reporter as an excerpt, as it is found, which
     // scrolls it into the board beneath the gauge, or prints it at once where there is no
-    // board. The check is called off by an interrupt, or by leaving the board.
-    def apply(board: Optional[Board], reporter: Boards.Reporter, watch: Attend.Watch, root: Text)
+    // board. The check is called off by an interrupt, by leaving the board, or as the job it
+    // is; how far it has got is the job's to say as well as the board's.
+    def apply
+      ( board:    Optional[Board],
+        reporter: Boards.Reporter,
+        watch:    Attend.Watch,
+        root:     Text,
+        job:      Job,
+        called:   Atomic[Boolean] )
     :   Sink =
 
       new Sink:
-        def aborted: Boolean = watch.interrupted || board.lay(false)(_.aborted)
-        def gauge(status: Gauge, caption: Text): Unit = board.let(_.gauge(status, caption))
+        def aborted: Boolean = called() || watch.interrupted || board.lay(false)(_.aborted)
+
+        def gauge(status: Gauge, caption: Text): Unit =
+          Jobs.shared.progress(job.id, status, Inline.text(caption))
+          board.let(_.gauge(status, caption))
 
         def found(finding: Report.Finding, text: Text): Unit =
           reporter.report(Report.excerpt(root, finding, text))

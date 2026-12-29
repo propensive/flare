@@ -2224,6 +2224,62 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == 0)
 
+    suite(m"A check as a job"):
+      import anticipation.Text
+
+      val nothing: Checking.Outcome =
+        val result = flare.Frontend.Result(proscenium.List(), proscenium.List())
+        Checking.Outcome(0, result, proscenium.List())
+
+      // A sink which shows nothing, and is called off when the job is.
+      def sink(called: rudiments.Atomic.Bool): Checking.Sink = new Checking.Sink:
+        def aborted: Boolean = called()
+        def gauge(status: pyrocosm.Status, caption: Text): Unit = ()
+        def found(finding: flare.Report.Finding, text: Text): Unit = ()
+
+      def outcome(job: pyrocosm.Job): Option[String] =
+        pyrocosm.Jobs.shared.all().stdlib.find(_.id == job.id).flatMap: job =>
+          job.outcome match
+            case outcome: pyrocosm.Job.Outcome => Some(outcome.word.toString)
+            case _                             => None
+
+      test(m"A check is a running job of the daemon until it ends, and then succeeded"):
+        val called = rudiments.Atomic(false)
+        val job = Checking.begin(Text("default"), Text("human"), called)
+        var during: Boolean = false
+
+        Checking.carry(job, sink(called)):
+          during = pyrocosm.Jobs.shared.running.stdlib.exists(_.id == job.id)
+          nothing
+
+        (during, pyrocosm.Jobs.shared.running.stdlib.exists(_.id == job.id), outcome(job))
+
+      . assert(_ == (true, false, Some("succeeded")))
+
+      test(m"A check which is called off as a job is told so, and ends cancelled"):
+        val called = rudiments.Atomic(false)
+        val job = Checking.begin(Text("default"), Text("dashboard"), called)
+        val check = sink(called)
+
+        Checking.carry(job, check):
+          pyrocosm.Jobs.shared.cancel(job.id)
+          nothing
+
+        (check.aborted, outcome(job))
+
+      . assert(_ == (true, Some("cancelled")))
+
+      test(m"A check which could not be finished ends failed"):
+        val called = rudiments.Atomic(false)
+        val job = Checking.begin(Text("default"), Text("human"), called)
+
+        try Checking.carry(job, sink(called))(throw new RuntimeException("broken"))
+        catch case _: RuntimeException => ()
+
+        outcome(job)
+
+      . assert(_ == Some("failed"))
+
     suite(m"Reserved names"):
       test(m"A profile may take the name of no subcommand, flare's own or Pyrocosm's"):
         val reserved: Set[String] = Workspace.reserved.stdlib.map(_.toString)
@@ -2281,8 +2337,19 @@ object Tests extends Suite(m"Flare Tests"):
           Nil
 
       def errors(outcome: Workspace.Outcome): List[String] = outcome match
-        case Workspace.Outcome.Invalid(_, errors) => errors.stdlib.map(_.toString)
-        case _                                    => Nil
+        case Workspace.Outcome.Invalid(faults) =>
+          faults.stdlib.flatMap(_.errors.stdlib.map(_.toString))
+
+        case _ =>
+          Nil
+
+      // The files at fault, each with how many errors it has.
+      def faulted(outcome: Workspace.Outcome): List[(String, Int)] = outcome match
+        case Workspace.Outcome.Invalid(faults) =>
+          faults.stdlib.map: fault => (fault.file.toString, fault.errors.stdlib.length)
+
+        case _ =>
+          Nil
 
       test(m"The user's file supplies a model the project's does not define"):
         models(read(project, Some(user("claude-opus-4-5", "batches"))))
@@ -2302,6 +2369,101 @@ object Tests extends Suite(m"Flare Tests"):
             List
               ( "↯/f.23.2.4 model `sonnet` in user.tel: `eventually` is not a mode; expected " +
                 "`batches` or `realtime`" )
+
+      test(m"A fault in a model of the user's is a fault of the user's file alone"):
+        faulted(read(project, Some(user("claude-opus-4-5", "eventually"))))
+
+      . assert(_ == List(("user.tel", 1)))
+
+      test(m"A fault of the project's own is reported under the project's file"):
+        faulted(read(project, None))
+
+      . assert(_ == List(("config.tel", 1)))
+
+      test(m"Faults in both files are reported under each, the project's first"):
+        faulted(read(project.replace("model sonnet", "model opus"), Some(user("x", "eventually"))))
+
+      . assert(_ == List(("config.tel", 1), ("user.tel", 1)))
+
+    suite(m"The census as a note"):
+      import anticipation.Text
+
+      // A census as every Flare has written one: the form which must still be read.
+      val written: String =
+        """|tel 1.0
+           |
+           |profile default
+           |tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+           |commit 1f3c5e7a9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a
+           |measured 2026-01-02T03:04:05Z
+           |flare 0.19.0
+           |files 2
+           |dirty
+           |
+           |total casts 3
+           |total nulls 1
+           |
+           |file src/core/one two.scala
+           |  casts 2
+           |  nulls 1
+           |file src/core/three.scala
+           |  casts 1
+           |""".stripMargin
+
+      test(m"A census which was recorded is read and written back as it was"):
+        Census.parse(Text(written)) match
+          case measurement: Census.Measurement => Census.body(measurement).toString
+          case _                               => ""
+
+      . assert(_ == written)
+
+      test(m"A census which was recorded keeps the version of the Flare which measured it"):
+        Census.parse(Text(written)) match
+          case measurement: Census.Measurement =>
+            (measurement.flare.toString, measurement.files, measurement.dirty)
+
+          case _ =>
+            ("", 0, false)
+
+      . assert(_ == ("0.19.0", 2, true))
+
+      test(m"A file's counts are its own, under a path which has a space"):
+        Census.parse(Text(written)) match
+          case measurement: Census.Measurement =>
+            measurement.perFile.stdlib.map: (file, counts) =>
+              val own = counts.stdlib.map { (indicator, count) => (indicator.toString, count) }
+              (file.toString, own)
+
+          case _ =>
+            Nil
+
+      . assert: files =>
+          files ==
+            List
+              ( ("src/core/one two.scala", List(("casts", 2), ("nulls", 1))),
+                ("src/core/three.scala", List(("casts", 1))) )
+
+      test(m"A note which names no profile is not a census"):
+        Census.parse(Text("assessment\n  rule plumbing\n")) match
+          case measurement: Census.Measurement => true
+          case _                               => false
+
+      . assert(_ == false)
+
+      test(m"The census is a kind of Pyrocosm's notes, named for its namespace"):
+        List("flare", "house", "flare-assess/plumbing").map: namespace =>
+          Census.recordable(Text(namespace)).kind.toString
+
+      . assert(_ == List("flare-census", "house", "flare-assess-plumbing"))
+
+    suite(m"Digests"):
+      import anticipation.Text
+
+      test(m"A rubric's digest is Blake3, and the one an earlier Flare recorded is SHA-256"):
+        (Rubric.earlier(Text("abc")).toString, pyrocosm.Digests.of(Text("abc")).toString.length)
+
+      . assert:
+          _ == ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 64)
 
     suite(m"Linter"):
       test(m"The linter reports violations with severities and the census"):

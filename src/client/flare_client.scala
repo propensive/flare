@@ -201,9 +201,16 @@ object Client uses parasite.threads, surveillance.Watcher:
     given executive: exoskeleton.executives.CompletionsExecutive =
       caps.unsafe.unsafeAssumePure(executives.completionsExecutive)
 
+    // The dispatch is vouched pure, as the executive is: it uses the invocation's capabilities,
+    // which `standard` is given beside it, and the separation checker takes the two for one
+    // capability held twice.
     cli:
-      Flare.standard:
-        dispatch()
+      val work: Configurator -> Execution =
+        caps.unsafe.unsafeAssumePure: (configurator: Configurator) =>
+          given Configurator = configurator
+          dispatch()
+
+      Flare.standard(work(summon[Configurator]))
 
 // The dispatch is a method rather than the body of the `cli` block: that block runs on a
 // connection's task and may retain only what is durable, a rule the inline body's closures (a
@@ -215,10 +222,22 @@ private def dispatch()
   val directory: Text = summon[Cli].workingDirectory.directory()
   val workspace: Workspace.Outcome = Workspace.load(directory)
 
-  // The dashboard offers the profiles of every project the daemon has seen.
+  // The dashboard offers the profiles of every project the daemon has seen. And a profile is
+  // named by a word of the command line, so each word which is neither an option nor the
+  // value of one is offered the configuration's profiles where it is being completed, beside
+  // whatever else may stand there: a subcommand, which adds itself as it is matched below.
   workspace match
-    case Workspace.Outcome.Loaded(config) => flare.Dashboard.register(config)
-    case _                                => ()
+    case Workspace.Outcome.Loaded(config) =>
+      flare.Dashboard.register(config)
+
+      val profiles: List[Suggestion] = config.profiles.map: (profile: Workspace.Profile) =>
+        Suggestion(profile.name, t"a profile of this project", operand = true)
+
+      arguments.operands(List(ui.Show, ui.Limit)).each: (argument: Argument) =>
+        argument.suggest(profiles + prior)
+
+    case _ =>
+      ()
 
   // Each arm refuses the options its command does not take before anything else, and the
   // configuration is asked for only by a command which has been understood: outside a project,
@@ -288,11 +307,20 @@ private def loaded(workspace: Workspace.Outcome)(using Stdio)
       failure(1, 1)(t"no .pyrocosm/flare/config.tel was found here or above")
       Tool.Missing
 
-    // Each error is labelled with its own code.
-    case Workspace.Outcome.Invalid(file, errors) =>
-      Err.println(t"flare: $file could not be used:")
-      errors.each: (error: Text) => Err.println(t"  $error")
+    // Each error is labelled with its own code, under the file it is an error of.
+    case Workspace.Outcome.Invalid(faults) =>
+      faults.each: (fault: Workspace.Fault) =>
+        Err.println(t"flare: ${fault.file} could not be used:")
+        fault.errors.each: (error: Text) => Err.println(t"  $error")
+
       Tool.Misconfigured
+
+// The word for who ran the command, as a job says who asked for it.
+private def invoker(using Environment): Text = pyrocosm.Invoker.detect match
+  case pyrocosm.Invoker.Human         => t"human"
+  case pyrocosm.Invoker.Claude        => t"claude"
+  case pyrocosm.Invoker.Codex         => t"codex"
+  case pyrocosm.Invoker.GithubActions => t"github-actions"
 
 // What a check can end with, once it has a profile to check.
 private type Checked = Exit | Tool.Failed.type | ParseFailure.type | Tool.Aborted.type
@@ -334,16 +362,22 @@ private def check
           // as each file is checked, under a gauge of files parsed and then checked, and are
           // printed once it has closed. Where there is none, each finding is printed as it
           // is found, in the report's manner.
-          val board: Optional[Board] = Boards.board(t"flare: ${profile.name}", manner)
+          // The check is a job of the daemon, so that it is seen, and can be called off,
+          // from wherever the daemon's jobs are shown; the board's gauge is that job's.
+          val called: Atomic[Boolean] = Atomic(false)
+          val job: pyrocosm.Job = Checking.begin(profile.name, invoker, called)
+          val board: Optional[Board] = Boards.board(t"flare: ${profile.name}", manner, job.id)
           val reporter: Boards.Reporter = Boards.reporter(board, Flare.columns, manner)
 
           // An interrupt, or leaving the board, calls the check off: the files not yet
           // checked are left, and the command ends as one which was interrupted does.
           Attend.aborting[Checked](board): (watch: Attend.Watch) =>
-            val sink: Checking.Sink = Checking.Sink(board, reporter, watch, config.root)
+            val sink: Checking.Sink =
+              Checking.Sink(board, reporter, watch, config.root, job, called)
 
             val outcome: Checking.Outcome =
-              Boards.showing(board)(Checking.run(profile, pluginConfig, files, sink))
+              Checking.carry(job, sink):
+                Boards.showing(board)(Checking.run(profile, pluginConfig, files, sink))
 
             // Each finding is a diagnostic, and so is printed on standard error; the table
             // of the rules which fired is the check's result, on standard output. A check
@@ -456,21 +490,23 @@ private def showCensus(repository: Repository, namespace: Text, profile: Text, t
 
   repository.resolve(target) match
     case hash: Text =>
-      // A commit's pointer note names the tree measured for this profile; a tree is its own key.
-      val tree: Optional[Text] =
-        if repository.objectType(hash) == t"commit"
-        then Census.treeFor(repository, namespace, profile, hash)
-        else hash
+      given Census.Measurement is pyrocosm.Recordable = Census.recordable(namespace)
 
-      tree.let(repository.storedNote(namespace, _)) match
-        case body: Text =>
-          Out.print(body)
+      // A commit has the tree measured for this profile bound to it; a tree is its own key.
+      val census: Optional[Census.Measurement] =
+        if repository.objectType(hash) == t"commit"
+        then Census.recorded(repository, namespace, profile, hash)
+        else repository.read[Census.Measurement](namespace, hash)
+
+      census match
+        case measurement: Census.Measurement =>
+          Out.print(Census.body(measurement))
           Exit.Ok
 
         case _ =>
           failure(10, 1)
             ( t"no census is recorded for `$target` (profile `$profile`) under " +
-              t"refs/notes/$namespace" )
+              Repository.ref(namespace) )
 
           NotesFailed
 
@@ -554,29 +590,24 @@ private def measure
             val measurement =
               Census.Measurement
                 ( profile.name, tree, head.or(t""), repository.dirty(),
-                  java.time.Instant.now().nn.toString.tt, files.size, totals,
+                  Census.moment(), Flare.version, files.size, totals,
                   perFile.filter(!_(1).nil) )
 
-            val existing = repository.note(namespace, tree)
+            given Census.Measurement is pyrocosm.Recordable = Census.recordable(namespace)
+            val existing = repository.read[Census.Measurement](namespace, tree)
 
             // The tree note is written once per distinct input tree: the same inputs give the
-            // same census, so a second run only adds a pointer from a new commit.
+            // same census, so a second run only binds the tree to a new commit.
             val treeOutcome: Optional[Boolean] =
-              if existing.present && !force then Unset
-              else repository.addNote(namespace, tree, Census.body(measurement), force)
+              if existing.present && !force then Unset else repository.write(tree, measurement)
 
             val pointerOutcome: Optional[Boolean] = head match
               case commit: Text =>
-                val already =
-                  repository.note(namespace, commit).lay(false): (pointer: Text) =>
-                    pointer.contains(t"tree $tree") && pointer.contains(t"profile ${profile.name}")
-
-                if already then Unset
-                else repository.appendNote(namespace, commit, Census.pointer(measurement))
+                if repository.bound(commit).has(tree) then Unset else repository.bind(commit, tree)
 
               case _ =>
                 Err.println
-                  ( t"flare: the repository has no HEAD commit, so no pointer note was written" )
+                  ( t"flare: the repository has no HEAD commit, so the census is bound to none" )
 
                 Unset
 
@@ -585,7 +616,7 @@ private def measure
               NotesFailed
             else
               flare.Dashboard.measured()
-              val where = t"refs/notes/$namespace"
+              val where = Repository.ref(namespace)
               val commit = head.lay(t""): (c: Text) => t", commit $c"
 
               (treeOutcome, pointerOutcome) match
@@ -596,8 +627,8 @@ private def measure
 
                 case (Unset, _) =>
                   Err.println
-                    ( t"flare: census for tree $tree already recorded under $where; added the " +
-                      t"pointer from commit ${head.or(t"")}" )
+                    ( t"flare: census for tree $tree already recorded under $where; bound it " +
+                      t"to commit ${head.or(t"")}" )
 
                 case _ =>
                   Err.println(t"flare: recorded under $where (tree $tree$commit)")
@@ -674,12 +705,12 @@ private def showAssessment(repository: Repository, rule: Workspace.Assessment, t
 
   repository.resolve(target) match
     case hash: Text =>
-      val tree: Optional[Text] =
+      val recorded: Optional[Verdicts.Assessment] =
         if repository.objectType(hash) == t"commit"
-        then Recording.treeFor(repository, rule.name, hash)
-        else hash
+        then Recording.recorded(repository, rule.name, hash)
+        else Recording.assessment(repository, rule.name, hash)
 
-      tree.let(Recording.assessment(repository, rule.name, _)) match
+      recorded match
         case assessment: Verdicts.Assessment =>
           Out.println(Assessing.heading(assessment))
           assessment.ranked.each: (r: Verdicts.Ranked) => Out.println(Assessing.line(r))
@@ -690,7 +721,7 @@ private def showAssessment(repository: Repository, rule: Workspace.Assessment, t
 
           failure(10, 5)
             ( t"no assessment for rule `${rule.name}` is recorded for `$target` under " +
-              t"refs/notes/$namespace" )
+              Repository.ref(namespace) )
 
           NotesFailed
 

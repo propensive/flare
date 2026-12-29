@@ -4,6 +4,9 @@
 /out
 /flare
 /flare.jar
+# The same two, as they were built when Flare was called Flair.
+/flair
+/flair.jar
 /dist/
 
 # flame keeps its prompt history here; the directory is tracked for its config.tel.
