@@ -2153,6 +2153,78 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == List("check", "assess", "help", "swarm", "upgrade"))
 
+    suite(m"The user's models"):
+      val project: String =
+        """|tel 1.0
+           |
+           |model haiku
+           |  model claude-haiku-4-5
+           |
+           |rule plumbing
+           |  assess def
+           |  model sonnet
+           |  rubric doc/plumbing.md
+           |  criterion S1 +2 single expression
+           |
+           |profile default
+           |  source src/**/*.scala
+           |""".stripMargin
+
+      def user(haiku: String, mode: String): String =
+        s"""|tel 1.0
+            |
+            |model haiku
+            |  model $haiku
+            |
+            |model sonnet
+            |  model claude-sonnet-4-5
+            |  mode $mode
+            |""".stripMargin
+
+      def read(project: String, user: Option[String]): Workspace.Outcome =
+        import anticipation.Text
+
+        val shared = user match
+          case Some(text) => Workspace.document(Text(text))
+          case None       => vacuous.Unset
+
+        Workspace.document(Text(project)) match
+          case tel: stratiform.Tel =>
+            Workspace.read(Text("config.tel"), Text("/project"), tel, shared, Text("user.tel"))
+
+          case _ =>
+            Workspace.Outcome.Missing
+
+      def models(outcome: Workspace.Outcome): List[(String, String)] = outcome match
+        case Workspace.Outcome.Loaded(config) =>
+          config.models.stdlib.map: model => (model.name.toString, model.model.toString)
+
+        case _ =>
+          Nil
+
+      def errors(outcome: Workspace.Outcome): List[String] = outcome match
+        case Workspace.Outcome.Invalid(_, errors) => errors.stdlib.map(_.toString)
+        case _                                    => Nil
+
+      test(m"The user's file supplies a model the project's does not define"):
+        models(read(project, Some(user("claude-opus-4-5", "batches"))))
+
+      . assert(_ == List(("haiku", "claude-haiku-4-5"), ("sonnet", "claude-sonnet-4-5")))
+
+      test(m"A rule whose model neither file defines is refused"):
+        errors(read(project, None))
+
+      . assert(_ == List("↯/f.23.3.4 rule `plumbing` uses model `sonnet`, which is not defined"))
+
+      test(m"A fault in a model of the user's names the user's file"):
+        errors(read(project, Some(user("claude-opus-4-5", "eventually"))))
+
+      . assert: errors =>
+          errors ==
+            List
+              ( "↯/f.23.2.4 model `sonnet` in user.tel: `eventually` is not a mode; expected " +
+                "`batches` or `realtime`" )
+
     suite(m"Linter"):
       test(m"The linter reports violations with severities and the census"):
         val parsed = parse("val x = y.asInstanceOf[Int] \n")

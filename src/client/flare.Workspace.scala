@@ -85,6 +85,12 @@ import pyrocosm.Tool
 //       severity warn
 //     assess plumbing               # an assessment rule `flare assess` runs for this profile
 //
+// A `model` block may also be written in the user's own `$XDG_CONFIG_HOME/flare/config.tel`:
+// which model judges, and with which credential, is as much a matter of whose machine it is as
+// of the project. The project's file is read first, and the user's supplies only the models
+// the project's does not define, so a project's `model haiku` is never replaced by a user's.
+// Nothing else of flare's is read from the user's file.
+//
 // The plugin has no TEL parser, so a profile is rendered as `-P:flare:` options (`flare options`)
 // and read back through the plugin's own `Config.parse` — one parser, one meaning, for both the
 // command and the plugin.
@@ -273,16 +279,24 @@ object Workspace:
   private def parse(file: Path on Linux): Optional[Tel] =
     safely(file.read[Data]).let: data => safely(data.read[Tel])
 
+  // A document from its text, as `parse` reads one from a file's bytes.
+  private[flare] def document(source: Text): Optional[Tel] = safely(source.read[Tel])
+
   // The nearest `.pyrocosm/flare/config.tel` at or above `directory` is what `Tool` finds, exactly
-  // as it does for every Pyrocosm tool.
-  def load(directory: Text): Outcome =
+  // as it does for every Pyrocosm tool; the user's file, for its models, is where `Tool` says
+  // it is in the environment given.
+  def load(directory: Text)(using Environment): Outcome =
     val project: Tool.Project = Flare.project(directory)
+    val user: Optional[Tel] = Flare.userConfig
+    val userFile: Text = Flare.userFile.let(_.encode).or(t"the user's configuration")
 
     project.file.lay(Outcome.Missing): file =>
       val label = pyrocosm.Bolts(FlareBolts.client, 1, 2).label
       val error = t"$label the file could not be read as TEL"
       val unreadable = Outcome.Invalid(file.encode, List(error))
-      parse(file).lay(unreadable): tel => read(file.encode, project.root.encode, tel)
+
+      parse(file).lay(unreadable): tel =>
+        read(file.encode, project.root.encode, tel, user, userFile)
 
   // The atoms of every child compound with this keyword, one per occurrence.
   private def atoms(node: Tel, keyword: Text): List[Text] = Tool.atoms(node, keyword)
@@ -294,7 +308,17 @@ object Workspace:
   private def int(node: Tel, keyword: Text): Optional[Int] =
     atoms(node, keyword).head.let: (text: Text) => safely(text.as[Int])
 
-  private def read(file: Text, root: Text, tel: Tel): Outcome =
+  // The configuration the project's document `tel` defines, with the models of the `user`'s
+  // document which it does not define itself; `userFile` names that file where a model of its
+  // own is at fault.
+  private[flare] def read
+    ( file:     Text,
+      root:     Text,
+      tel:      Tel,
+      user:     Optional[Tel] = Unset,
+      userFile: Text          = t"the user's configuration" )
+  :   Outcome =
+
     var errors: List[Text] = Nil
 
     // A problem with the file, labelled as the `variant`th variant of `error` in `↯/f.23`: the
@@ -307,27 +331,41 @@ object Workspace:
     def signed(text: Text): Optional[Int] =
       safely((if text.starts(t"+") then text.skip(1) else text).as[Int])
 
-    val models: List[Model] =
-      tel.fields(t"model").to[List].map: (node: Tel) =>
-        val name = node.primaryAtom
-        if name == t"" then fail(2, 1)(t"a model has no name")
+    // A `model` block; `where` says which file it is in, if not the project's, in a message.
+    def model(node: Tel, where: Text): Model =
+      val name = node.primaryAtom
+      if name == t"" then fail(2, 1)(t"a model$where has no name")
 
-        val provider = atoms(node, t"provider").head.or(t"anthropic")
+      val provider = atoms(node, t"provider").head.or(t"anthropic")
 
-        if provider != t"anthropic"
-        then fail(2, 2)(t"model `$name`: `$provider` is not a provider; only `anthropic` is")
+      if provider != t"anthropic" then
+        fail(2, 2)(t"model `$name`$where: `$provider` is not a provider; only `anthropic` is")
 
-        val model = atoms(node, t"model").head.or(t"")
-        if model == t"" then fail(2, 3)(t"model `$name` names no model")
+      val model = atoms(node, t"model").head.or(t"")
+      if model == t"" then fail(2, 3)(t"model `$name`$where names no model")
 
-        val mode = atoms(node, t"mode").head.or(t"batches")
+      val mode = atoms(node, t"mode").head.or(t"batches")
 
-        if mode != t"batches" && mode != t"realtime"
-        then fail(2, 4)(t"model `$name`: `$mode` is not a mode; expected `batches` or `realtime`")
+      if mode != t"batches" && mode != t"realtime" then
+        fail(2, 4)
+          ( t"model `$name`$where: `$mode` is not a mode; expected `batches` or `realtime`" )
 
-        Model
-          ( name, provider, model, atoms(node, t"credential").head.or(provider),
-            int(node, t"batch").or(20), int(node, t"limit").or(4096), mode )
+      Model
+        ( name, provider, model, atoms(node, t"credential").head.or(provider),
+          int(node, t"batch").or(20), int(node, t"limit").or(4096), mode )
+
+    val own: List[Model] = tel.fields(t"model").to[List].map(model(_, t""))
+
+    // The user's models, less those the project defines: the project's file wins, model by
+    // model, and a model of the user's which it replaces is not read at all.
+    val offered: List[Tel] = user.lay(Nil: List[Tel])(_.fields(t"model").to[List])
+
+    val unclaimed: List[Tel] = offered.filter: (node: Tel) =>
+      !own.exists(_.name == node.primaryAtom)
+
+    val shared: List[Model] = unclaimed.map(model(_, t" in $userFile"))
+
+    val models: List[Model] = own + shared
 
     models.map(_.name).each: (name: Text) =>
       if models.filter(_.name == name).size > 1

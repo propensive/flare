@@ -108,6 +108,27 @@ no rule needs the type checker. Names are matched on their simple (last) segment
 A rule may also carry a `message` (shown in place of the default) and a `severity` (`warn`,
 the default, or `error`). A profile's `enforce` may override the severity.
 
+### Your own models
+
+`flare assess` has a model judge a profile's definitions against a rule, and a `model` block
+says which model that is, and under which credential. Which model you use, and whose account
+pays for it, is as much yours as the project's, so a `model` block may also be written in your
+own configuration, `$XDG_CONFIG_HOME/flare/config.tel` (`~/.config/flare/config.tel` unless
+that is set):
+
+```
+tel 1.0
+
+model haiku
+  model      claude-haiku-4-5
+  credential anthropic            # a name in Pyrocosm's credential cascade
+  mode       batches              # or `realtime`
+```
+
+A rule of any project may then say `model haiku`. The project's file wins: a model it defines
+is used, and yours of the same name is not read. Nothing but `model` blocks is read from your
+file; `flare about` shows where it is, and whether it is there.
+
 ## Running
 
 | Command | What it does |
