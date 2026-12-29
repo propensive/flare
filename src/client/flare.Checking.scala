@@ -69,10 +69,7 @@ object Checking:
 
     // Every finding, a parse error among them under the rule `parse`, with its code.
     def all: List[Report.Finding] =
-      val failures = parseErrors.map: (d: flare.Frontend.Diagnostic) =>
-        Report.Finding(d.path, d.line, d.column, t"parse", d.message, true, d.bolt)
-
-      failures + findings
+      parseErrors.map(Report.unparsed(_)) + findings
 
     def errors: Boolean = !parseErrors.nil || findings.exists(_.error)
 

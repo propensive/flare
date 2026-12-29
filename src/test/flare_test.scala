@@ -2146,6 +2146,31 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == Nil)
 
+    suite(m"A finding in a terse report"):
+      import anticipation.Text
+
+      // The line Pyrocosm prints for a finding where the report is terse, which is what a
+      // script reading flare's output parses.
+      def line(rule: String, message: String, error: Boolean): String =
+        val finding: flare.Report.Finding =
+          flare.Report.Finding
+            ( Text("/project/src/Foo.scala"), 12, 5, Text(rule), Text(message), error,
+              flare.Report.code(Text(rule)) )
+
+        flare.Report.excerpt(Text("/project"), finding, Text("")) match
+          case diagnostic: pyrocosm.Block.Diagnostic => pyrocosm.Reports.line(diagnostic).toString
+          case _                                     => ""
+
+      test(m"A violation of a style rule is a line of its place, severity, code and message"):
+        line("c.2.2.1", "the line is too long", true)
+
+      . assert(_ == "src/Foo.scala:12:5: error: ↯/f.21.1/c.2.2.1 the line is too long")
+
+      test(m"A violation of a project rule names the rule after its code"):
+        line("cast", "no casts here", false)
+
+      . assert(_ == "src/Foo.scala:12:5: warning: ↯/f.21.2 cast: no casts here")
+
     suite(m"Reserved names"):
       test(m"A profile may take the name of no subcommand, flare's own or Pyrocosm's"):
         val reserved: Set[String] = Workspace.reserved.stdlib.map(_.toString)
