@@ -136,6 +136,13 @@ output; what it says besides (a failure and its code, a configuration it cannot 
 progress of an assessment, where a census was recorded) is printed on standard error. It exits
 non-zero when any error-severity rule fired (status 1) or a source failed to parse (status 32).
 
+A command line flare does not understand is refused before the configuration is looked for, so
+`flare help`, `flare --help` and `flare <subcommand> --help` work anywhere, and a mistake is
+reported as one wherever it is made: an option a command does not take, a first word which is
+neither a subcommand, a profile nor a path, a command which names no profile where the
+configuration has several, or `flare assess` with no rule to run. Each is `↯/f.14.1` on standard
+error, with how the command is written, and status 2.
+
 ### Exit statuses
 
 The statuses every Pyrocosm tool shares mean in flare what they mean in the others; flare's own
