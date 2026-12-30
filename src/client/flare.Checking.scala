@@ -36,7 +36,7 @@ package flare
 // classpath through anthology.
 import soundness.{Report as _, *}
 import dysasymptotics.linearSize
-import pyrocosm.{Attend, Board, Boards, Inline, Job, Jobs, Status as Gauge}
+import pyrocosm.{Attend, Board, Boards, Inline, Job, Jobs, Names, Status as Gauge}
 
 // `flare.Frontend`, qualified throughout: the `soundness.*` wildcard exports scintillate's
 // `Frontend` too, now that the web front-end is on the classpath.
@@ -46,12 +46,27 @@ import pyrocosm.{Attend, Board, Boards, Inline, Job, Jobs, Status as Gauge}
 // gauge of files parsed and then checked. The sink decides where it all goes — a terminal
 // board, or the dashboard's cells — and can call the check off.
 object Checking:
+  // Whose the name of a check is, as Pyrocosm records who holds each name.
+  val tool: Text = t"flare"
+
+  // A check under a name of its own: an animal, which Pyrocosm issues as the check begins
+  // (`Names`), so that nothing else on the machine, of Flare's or another tool's, is called
+  // the same while it runs. Flare keeps no list of the checks it has run: a check is shown
+  // only while it is under way, as a job, on a board and in the dashboard, so its name is
+  // given back when it ends, however it ends. `names` is the machine's, but in a test.
+  def named[result](names: Names = Names.shared)(check: Text => result): result =
+    val name: Text = names.issue(tool)
+    try check(name) finally names.release(name)
+
+  // What a check is called wherever one line says it: its name, then the profile it is of.
+  def title(name: Text, profile: Text): Text = t"$name · $profile"
+
   // A check as a job of the daemon, running from now: what its other commands, its dashboard
-  // and the other tools of the swarm show while it runs, and may call off. `invoker` is the
-  // word for who asked for it, and `called` is set when it is called off, which the check's
-  // sink is to notice.
-  def begin(profile: Text, invoker: Text, called: Atomic[Boolean]): Job =
-    Jobs.shared.begin(Inline.text(t"check $profile"), invoker)(() => called() = true)
+  // and the other tools of the swarm show while it runs, and may call off. It is titled with
+  // the check's `name`. `invoker` is the word for who asked for it, and `called` is set when
+  // it is called off, which the check's sink is to notice.
+  def begin(name: Text, profile: Text, invoker: Text, called: Atomic[Boolean]): Job =
+    Jobs.shared.begin(Inline.text(t"$name · check $profile"), invoker)(() => called() = true)
 
   // Carries a check out as its job, which is ended however the check ends: called off,
   // failed if anything it found is an error or it could not be finished, and succeeded

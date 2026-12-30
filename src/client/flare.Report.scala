@@ -125,9 +125,13 @@ object Report:
     safely(Scala.highlight(line).modelLines.head).or(Block.Line(List(pyrocosm.Token.plain(line))))
 
   // Rule, count, severity: in English for a terminal, and in its reader's language on the
-  // dashboard.
+  // dashboard. A check's `name` goes before what the summary says of it in a line, as a
+  // command prints it: `otter: 3 violations in 12 files`.
   def summary
-    ( findings: List[Finding], files: Int, locale: Locale[Tongue.Chrome] = Tongue.english )
+    ( findings: List[Finding],
+      files:    Int,
+      locale:   Locale[Tongue.Chrome] = Tongue.english,
+      name:     Optional[Text]        = Unset )
   :   Block =
 
     given Locale[Tongue.Chrome] = locale
@@ -145,9 +149,11 @@ object Report:
                 Block.Cell(List(Inline.Numeral(hits.size.toDouble, 0))),
                 Block.Cell(Inline.text(if error then Phrases.error() else Phrases.warning())) ) )
 
-    val caption: Text =
+    val said: Text =
       if findings.nil then Phrases.noViolationsIn(files.show)()
       else Phrases.violationsIn(findings.size.show, files.show)()
+
+    val caption: Text = name.lay(said): (name: Text) => t"$name: $said"
 
     if rows.nil then Block.Paragraph(List(Inline.Toned(Tone.Success, Inline.text(caption))))
     else

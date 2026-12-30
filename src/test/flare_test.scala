@@ -2245,7 +2245,7 @@ object Tests extends Suite(m"Flare Tests"):
 
       test(m"A check is a running job of the daemon until it ends, and then succeeded"):
         val called = rudiments.Atomic(false)
-        val job = Checking.begin(Text("default"), Text("human"), called)
+        val job = Checking.begin(Text("otter"), Text("default"), Text("human"), called)
         var during: Boolean = false
 
         Checking.carry(job, sink(called)):
@@ -2258,7 +2258,7 @@ object Tests extends Suite(m"Flare Tests"):
 
       test(m"A check which is called off as a job is told so, and ends cancelled"):
         val called = rudiments.Atomic(false)
-        val job = Checking.begin(Text("default"), Text("dashboard"), called)
+        val job = Checking.begin(Text("otter"), Text("default"), Text("dashboard"), called)
         val check = sink(called)
 
         Checking.carry(job, check):
@@ -2271,7 +2271,7 @@ object Tests extends Suite(m"Flare Tests"):
 
       test(m"A check which could not be finished ends failed"):
         val called = rudiments.Atomic(false)
-        val job = Checking.begin(Text("default"), Text("human"), called)
+        val job = Checking.begin(Text("otter"), Text("default"), Text("human"), called)
 
         try Checking.carry(job, sink(called))(throw new RuntimeException("broken"))
         catch case _: RuntimeException => ()
@@ -2280,12 +2280,77 @@ object Tests extends Suite(m"Flare Tests"):
 
       . assert(_ == Some("failed"))
 
+    suite(m"A check's name"):
+      import anticipation.Text
+
+      // Names of the test's own, kept in memory: the machine's are never touched.
+      def names(words: String*): pyrocosm.Names =
+        pyrocosm.Names(vacuous.Unset, proscenium.List.from(words.map(Text(_))))
+
+      def holder(names: pyrocosm.Names, name: Text): Option[String] =
+        names.held.stdlib.find(_.name == name).map(_.tool.toString)
+
+      test(m"A check is issued a name, which is Flare's while it runs and given back after"):
+        val issued: pyrocosm.Names = names("flare-test-otter")
+        var during: Option[String] = None
+
+        val name: Text = Checking.named(issued): (name: Text) =>
+          during = holder(issued, name)
+          name
+
+        (name.toString, during, holder(issued, name))
+
+      . assert(_ == ("flare-test-otter", Some("flare"), None))
+
+      test(m"A check which fails gives its name back"):
+        val issued: pyrocosm.Names = names("flare-test-heron")
+
+        try Checking.named(issued) { (name: Text) => throw new RuntimeException("broken") }
+        catch case _: RuntimeException => ()
+
+        issued.held.stdlib.exists(_.name == Text("flare-test-heron"))
+
+      . assert(_ == false)
+
+      test(m"Two checks under way at once are called differently"):
+        val issued: pyrocosm.Names = names("flare-test-newt", "flare-test-ibis")
+
+        Checking.named(issued): (first: Text) =>
+          Checking.named(issued): (second: Text) =>
+            proscenium.List(first.toString, second.toString).stdlib.sorted
+
+      . assert(_ == scala.List("flare-test-ibis", "flare-test-newt"))
+
+      test(m"A check's job is titled with its name, before what it checks"):
+        val called = rudiments.Atomic(false)
+        val job = Checking.begin(Text("otter"), Text("default"), Text("human"), called)
+        pyrocosm.Jobs.shared.finish(job.id, pyrocosm.Job.Outcome.Succeeded)
+
+        pyrocosm.Jobs.shared.all().stdlib.find(_.id == job.id).map: job =>
+          pyrocosm.Inline.plain(job.title).toString
+
+      . assert(_ == Some("otter · check default"))
+
+      test(m"A command's summary begins with the check's name"):
+        flare.Report.summary(proscenium.List(), 3, name = Text("otter")) match
+          case pyrocosm.Block.Paragraph(content) => pyrocosm.Inline.plain(content).toString
+          case _                                 => ""
+
+      . assert(_ == "otter: No violations in 3 files")
+
+      test(m"A summary of a check with no name says only what was found"):
+        flare.Report.summary(proscenium.List(), 3) match
+          case pyrocosm.Block.Paragraph(content) => pyrocosm.Inline.plain(content).toString
+          case _                                 => ""
+
+      . assert(_ == "No violations in 3 files")
+
     suite(m"Reserved names"):
       test(m"A profile may take the name of no subcommand, flare's own or Pyrocosm's"):
         val reserved: Set[String] = Workspace.reserved.stdlib.map(_.toString)
-        List("check", "assess", "help", "swarm", "upgrade", "default").filter(reserved)
+        List("check", "assess", "help", "hub", "log", "upgrade", "default").filter(reserved)
 
-      . assert(_ == List("check", "assess", "help", "swarm", "upgrade"))
+      . assert(_ == List("check", "assess", "help", "hub", "log", "upgrade"))
 
     suite(m"The user's models"):
       val project: String =
