@@ -49,7 +49,7 @@ object Checking:
   // Whose the name of a check is, as Pyrocosm records who holds each name.
   val tool: Text = t"flare"
 
-  // A check under a name of its own: an animal, which Pyrocosm issues as the check begins
+  // A check under a name of its own, as `brave-otter`, which Pyrocosm issues as it begins
   // (`Names`), so that nothing else on the machine, of Flare's or another tool's, is called
   // the same while it runs. Flare keeps no list of the checks it has run: a check is shown
   // only while it is under way, as a job, on a board and in the dashboard, so its name is
