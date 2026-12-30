@@ -2285,7 +2285,9 @@ object Tests extends Suite(m"Flare Tests"):
 
       // Names of the test's own, kept in memory: the machine's are never touched.
       def names(words: String*): pyrocosm.Names =
-        pyrocosm.Names(vacuous.Unset, proscenium.List.from(words.map(Text(_))))
+        pyrocosm.Names
+          ( vacuous.Unset, proscenium.List.from(words.map(Text(_))),
+            adjectives = proscenium.List() )
 
       def holder(names: pyrocosm.Names, name: Text): Option[String] =
         names.held.stdlib.find(_.name == name).map(_.tool.toString)
