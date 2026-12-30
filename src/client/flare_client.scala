@@ -364,36 +364,41 @@ private def check
           // is found, in the report's manner.
           // The check is a job of the daemon, so that it is seen, and can be called off,
           // from wherever the daemon's jobs are shown; the board's gauge is that job's.
+          // The check has a name, Pyrocosm's to issue, for as long as it is under way: the
+          // job is titled with it, the board is, and the summary begins with it.
           val called: Atomic[Boolean] = Atomic(false)
-          val job: pyrocosm.Job = Checking.begin(profile.name, invoker, called)
-          val board: Optional[Board] = Boards.board(t"flare: ${profile.name}", manner, job.id)
-          val reporter: Boards.Reporter = Boards.reporter(board, Flare.columns, manner)
 
-          // An interrupt, or leaving the board, calls the check off: the files not yet
-          // checked are left, and the command ends as one which was interrupted does.
-          Attend.aborting[Checked](board): (watch: Attend.Watch) =>
-            val sink: Checking.Sink =
-              Checking.Sink(board, reporter, watch, config.root, job, called)
+          Checking.named(): (name: Text) =>
+            val job: pyrocosm.Job = Checking.begin(name, profile.name, invoker, called)
+            val title: Text = t"flare: ${Checking.title(name, profile.name)}"
+            val board: Optional[Board] = Boards.board(title, manner, job.id)
+            val reporter: Boards.Reporter = Boards.reporter(board, Flare.columns, manner)
 
-            val outcome: Checking.Outcome =
-              Checking.carry(job, sink):
-                Boards.showing(board)(Checking.run(profile, pluginConfig, files, sink))
+            // An interrupt, or leaving the board, calls the check off: the files not yet
+            // checked are left, and the command ends as one which was interrupted does.
+            Attend.aborting[Checked](board): (watch: Attend.Watch) =>
+              val sink: Checking.Sink =
+                Checking.Sink(board, reporter, watch, config.root, job, called)
 
-            // Each finding is a diagnostic, and so is printed on standard error; the table
-            // of the rules which fired is the check's result, on standard output. A check
-            // which was called off has no result, and says so after what it had found.
-            val found: List[Block] = if reporter.streamed then Nil else reporter.problems
+              val outcome: Checking.Outcome =
+                Checking.carry(job, sink):
+                  Boards.showing(board)(Checking.run(profile, pluginConfig, files, sink))
 
-            if sink.aborted then
-              Flare.report(found, manner, renderer)
-              Err.println(t"flare: the check was abandoned")
-            else
-              val summary: Block = Report.summary(outcome.all, files.size)
-              Flare.report(found + List(summary), manner, renderer)
+              // Each finding is a diagnostic, and so is printed on standard error; the table
+              // of the rules which fired is the check's result, on standard output. A check
+              // which was called off has no result, and says so after what it had found.
+              val found: List[Block] = if reporter.streamed then Nil else reporter.problems
 
-            if !outcome.parseErrors.nil then ParseFailure
-            else if outcome.findings.exists(_.error) then Tool.Failed
-            else Exit.Ok
+              if sink.aborted then
+                Flare.report(found, manner, renderer)
+                Err.println(t"flare: the check $name was abandoned")
+              else
+                val summary: Block = Report.summary(outcome.all, files.size, name = name)
+                Flare.report(found + List(summary), manner, renderer)
+
+              if !outcome.parseErrors.nil then ParseFailure
+              else if outcome.findings.exists(_.error) then Tool.Failed
+              else Exit.Ok
 
       case _ =>
         Tool.UsageError

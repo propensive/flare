@@ -109,8 +109,11 @@ final class Dashboard
   // A profile in a project, as the navigation offers it.
   private case class Target(root: Text, profile: Text) derives Discernible
 
+  // The latest check, with the name it had while it ran, which it has since given back: what
+  // it was called, for whoever saw it as a job or an activity.
   private case class Checked
-    ( config:   Workspace.Config,
+    ( name:     Text,
+      config:   Workspace.Config,
       profile:  Workspace.Profile,
       outcome:  Checking.Outcome,
       finished: Instant over Unix )
@@ -245,8 +248,12 @@ final class Dashboard
   // The activity has the id of the check's job, so that what shows the daemon's jobs beside
   // an interface's activities shows the check once; the job is told how far it has got too,
   // for those who see it without this page.
-  private def progress(job: Job, target: Target, gauge: pyrocosm.Status, caption: Text): Unit =
-    val label = Inline.text(Phrases.checkingProfile(target.profile)())
+  // It is called by the check's name, before what it is a check of.
+  private def progress
+    ( job: Job, name: Text, target: Target, gauge: pyrocosm.Status, caption: Text )
+  :   Unit =
+
+    val label = Inline.text(t"$name · ${Phrases.checkingProfile(target.profile)()}")
     val activity = Activity(job.id, label, gauge, state = Inline.text(caption))
     Jobs.shared.progress(job.id, gauge, Inline.text(caption))
     interface.activities() = Sequence(activity)
@@ -255,16 +262,17 @@ final class Dashboard
   // a gauge in the masthead, then shows the whole outcome at the head of the findings. The
   // configuration is reloaded for the check, so an edit since the project was registered is
   // honoured. The check is a job of the daemon, as one a command runs is: it is seen wherever
-  // the daemon's jobs are, and stops at the next file when it is called off there.
-  private def check(target: Target): Unit =
+  // the daemon's jobs are, and stops at the next file when it is called off there. It has a
+  // name for as long as it runs, as a command's has (`Checking.named`).
+  private def check(target: Target): Unit = Checking.named(): (name: Text) =>
     running = true
     enabled() = false
     filter = Unset
     findings() = Sequence()
     val called: Atomic[Boolean] = Atomic(false)
-    val job: Job = Checking.begin(target.profile, t"dashboard", called)
+    val job: Job = Checking.begin(name, target.profile, t"dashboard", called)
     var ended: Job.Outcome = Job.Outcome.Failed
-    progress(job, target, pyrocosm.Status.Indeterminate(), Phrases.starting())
+    progress(job, name, target, pyrocosm.Status.Indeterminate(), Phrases.starting())
 
     try
       // The daemon's own environment says where the user's configuration is: a check asked for
@@ -292,7 +300,7 @@ final class Dashboard
                   // The stage is the checker's to name, in English, for a terminal; it has
                   // one, which is said here in the reader's language.
                   def gauge(status0: pyrocosm.Status, caption: Text): Unit =
-                    progress(job, target, status0, Phrases.checking())
+                    progress(job, name, target, status0, Phrases.checking())
 
                   def found(finding: Report.Finding, text: Text): Unit =
                     findings.append(Report.excerpt(config.root, finding, text))
@@ -304,7 +312,7 @@ final class Dashboard
                   else if outcome.errors then Job.Outcome.Failed
                   else Job.Outcome.Succeeded
 
-                checked = Checked(config, profile, outcome, now())
+                checked = Checked(name, config, profile, outcome, now())
                 showFindings()
 
             case _ =>
@@ -332,7 +340,8 @@ final class Dashboard
       enabled() = true
 
   // The findings of the latest check, every one or those under the filtering rule, headed by
-  // the outcome in a line: how many findings, in how many files, of which profile, when.
+  // the outcome in a line: how many findings, in how many files, what the check was called,
+  // of which profile, when.
   private def showFindings(): Unit = checked.let: (last: Checked) =>
     val texts: Map[Text, Text] = last.outcome.texts
     val all: List[Report.Finding] = last.outcome.all
@@ -369,8 +378,9 @@ final class Dashboard
             Inline.Numeral(all.size.toDouble, 0),
             Inline.Textual(Phrases.findingsBetween()),
             Inline.Numeral(last.outcome.files.toDouble, 0),
-            Inline.Textual
-              ( t"${Phrases.findingsAfter()} · ${last.profile.name} · ${when(last.finished)}" ) ) )
+            Inline.Textual(t"${Phrases.findingsAfter()} · "),
+            Inline.Toned(Tone.Muted, List(Inline.Textual(last.name))),
+            Inline.Textual(t" · ${last.profile.name} · ${when(last.finished)}") ) )
 
   private def history(target: Target): List[Census.Record] =
     given WorkingDirectory = () => target.root
