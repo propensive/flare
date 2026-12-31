@@ -57,10 +57,17 @@ object Dashboard:
   // drawing the dashboard while it runs. Each session's dashboard is built for whoever it is
   // for, and says Flare's words in the language Pyrocosm's own are said in to them: the first
   // of their languages it has, a region's as its language's, and English where it has none.
+  // The fallback is the one `WebService` has by default, said here because that default is
+  // not accepted from another build since Proscala 1.13: it is inferred a type for a request
+  // whose body's capture is not the one the parameter asks for.
   val web: Tool.Web =
-    WebService.prepared(setup = starting): (start: Start, audience: Audience) =>
-      val dashboard = Dashboard(audience.locale(), start)
-      WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
+    WebService.prepared
+      ( setup    = starting,
+        fallback = (_: Start, _: Http.Request) => Unset ):
+
+      (start: Start, audience: Audience) =>
+        val dashboard = Dashboard(audience.locale(), start)
+        WebService.Session(dashboard.interface, dashboard.handle, () => dashboard.tick())
 
   // How a dashboard starts work which is too long for its ticker.
   type Start = (() => Unit) -> Unit
